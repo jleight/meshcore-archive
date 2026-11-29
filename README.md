@@ -8,7 +8,7 @@ broker A ──┐   record (×2 replicas)        compact (hourly CronJob)
 broker B ──┴─► raw/date=…/hour=…/*.ndjson.zst ─► v1/messages/date=…/HH.parquet ─► day.parquet
 ```
 
-One binary, three subcommands: `record`, `compact` and `serve`.
+One binary, four subcommands: `record`, `compact`, `serve` and `sql`.
 
 ## `record`
 
@@ -115,10 +115,36 @@ Publishes the archive over HTTP, behind basic auth (everything but `/healthz`):
 | `/v1/messages/…` | the Parquet files, with range requests |
 
 ```sh
-meshcore-archive serve -dir /data/v1 -users users.json -public-url https://archive.example.com
+meshcore-archive serve -dir /data/v1 -users users.json -public-url https://archive.example.com \
+  -config archive.yaml
 ```
 
 `users.json` is a JSON object of username to password.
+
+`-config` is optional. It describes the mesh, for the views and `/llms.txt`:
+
+```yaml
+# archive.yaml
+description: the Western New York area   # "observers in …" in /llms.txt
+
+# Some observer clients send local time with no UTC offset. Those timestamps
+# are read in this zone (default UTC), or a region's own.
+timeZone: America/New_York
+regionTimeZones:
+  YYZ: America/Toronto
+
+# Names for the channels view. Public is built in. A hashtag channel derives
+# its key from its name; any other channel needs its key (16 or 32 bytes, hex).
+channels:
+  - name: "#test"
+  - name: Club
+    key: 0123456789abcdef0123456789abcdef
+```
+
+Keys are never published: the server reduces each to its one-byte channel
+hash, and the views only ever see the hash and name. The names are visible to
+anyone who can log in. Unknown fields are errors, so a typo fails at startup
+rather than being ignored.
 
 DuckDB binds a view's files when the view is created, so a prebuilt catalog
 would have to be written by something that can fetch the public URLs. Instead,
@@ -129,7 +155,8 @@ clients run `setup.sql`, which lists the files from the manifest at that moment.
 Over HTTPS, see `/llms.txt` on the server. On a local copy or mount:
 
 ```sh
-ARCHIVE=/path/to/v1 duckdb -init sql/local.sql
+meshcore-archive sql -dir /path/to/v1 -config archive.yaml > setup.sql
+duckdb -init setup.sql
 ```
 
 ```sql
@@ -137,8 +164,25 @@ ARCHIVE=/path/to/v1 duckdb -init sql/local.sql
 SELECT date, origin, count(*) FROM packets GROUP BY ALL ORDER BY ALL;
 ```
 
-The views are defined once, in `sql/views.sql`, over the files in the
-`meshcore_files` variable.
+`sql` prints the same views as the server's `/setup.sql`, over the files on
+disk. The views are defined once, in `sql/views.sql`, over the files in the
+`meshcore_files` variable, after a preamble generated from the configuration:
+
+| view | |
+|---|---|
+| `packets` | one row per reception, with every packet field decoded from `raw`: route type, transport codes, path hash size, the path as a list of hops, the hop it was heard from, channel and node hashes, and advert contents |
+| `packet_summary` | one row per packet per day: reach, paths, hop range, timing |
+| `nodes` | every node that has advertised, from its latest advert |
+| `observers` | every observer, from its latest status report |
+| `status` | status reports with the common fields typed |
+| `channels` | known channel hashes |
+| `messages` | the Parquet as stored |
+
+Packets are decoded at query time rather than when compacting, because
+observers' own fields can't be trusted (different clients get the route type,
+payload length, hex case and timestamp zone wrong) and a decoding fix then
+applies to the whole archive without rewriting it. `/llms.txt` documents every
+column.
 
 ## Development
 

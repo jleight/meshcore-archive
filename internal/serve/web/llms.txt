@@ -1,6 +1,6 @@
 # MeshCore Archive
 
-> Every packet that MeshCore observers in the Western New York area report to
+> Every packet that MeshCore observers{{with .Archive.Description}} in {{.}}{{end}} report to
 > their MQTT brokers, deduplicated and stored as Parquet. Query it with DuckDB
 > over HTTPS. Everything here needs HTTP basic auth.
 
@@ -28,39 +28,62 @@ so DuckDB skips whole files and fetches far less over the network.
 ## Views
 
 - `packets`: one row per observer hearing a packet. This is what you want for
-  almost everything.
-- `status`: observer status reports (firmware, battery, radio stats in the
-  `status` JSON column), excluding retained redeliveries.
-- `messages`: every row, all columns, including the original MQTT payload.
+  almost everything. Every packet field is decoded from `raw`, not taken from
+  the observer, because observers disagree (see "Observer quirks").
+- `packet_summary`: one row per packet per day: first and last seen, how many
+  observers heard it, by how many paths, and its hop range.
+- `nodes`: one row per node that has advertised, from its latest advert: name,
+  role, location.
+- `observers`: one row per observer, from its latest status report: client
+  software, model, firmware, radio settings.
+- `status`: observer status reports with typed columns, excluding retained
+  redeliveries.
+- `channels`: known channel hashes ({{range $i, $c := .Channels}}{{if $i}}, {{end}}`{{$c.Hash}}` {{$c.Name}}{{end}}).
+- `messages`: every row as stored, including the original MQTT payload and
+  the observer's own (sometimes wrong) packet fields.
 
-## Columns (`messages`; `packets` and `status` are subsets)
+## `packets` columns
 
 | column | type | meaning |
 |---|---|---|
 | `date` | DATE | UTC day of `received_at`; the partition key |
 | `received_at` | TIMESTAMPTZ | when the archive first received the message |
 | `event_at` | TIMESTAMPTZ | the observer's own timestamp; can be stale or wrong |
+| `event_tz_assumed` | BOOLEAN | the observer's timestamp had no offset, so it was read in local time: {{.Archive.TimeZone}}{{range $r, $tz := .Archive.RegionTimeZones}}, {{$tz}} in {{$r}}{{end}} |
+| `clock_skew_s` | DOUBLE | `received_at - event_at`, in seconds |
 | `region` | VARCHAR | IATA-style region from the topic, e.g. `BUF` |
 | `origin_id` | VARCHAR | observer public key (hex); stable identity |
 | `origin` | VARCHAR | observer display name; can change, prefer `origin_id` for grouping |
-| `kind` | VARCHAR | `packets` or `status` (last topic segment) |
-| `topic` | VARCHAR | MQTT topic, `meshcore/<region>/<origin_id>/<kind>` |
 | `brokers` | VARCHAR[] | which brokers delivered it |
 | `copies` | INTEGER | re-published copies merged into this row; 1 is normal |
-| `retained` | BOOLEAN | only ever seen as an MQTT retained redelivery |
 | `packet_hash` | VARCHAR | MeshCore packet hash; identical for every observer and path |
 | `packet_type` | UTINYINT | payload type, see below |
-| `route` | VARCHAR | route type: `F` flood, `D` direct, `T` transport flood, ... |
+| `payload_version` | UTINYINT | header bits 6-7 |
+| `route` | VARCHAR | `flood`, `direct`, `transport_flood` or `transport_direct` |
+| `transport_codes` | VARCHAR | 4 bytes of hex, for the transport route types only |
+| `path_hash_size` | UTINYINT | bytes per hop in `path`: 1, 2 or 3 (all are in use) |
+| `path_hops` | UTINYINT | number of hops in `path` |
+| `path` | VARCHAR[] | hop hashes (hex), oldest first; NULL for trace packets, whose path holds SNRs |
+| `last_hop` | VARCHAR | the repeater the observer heard it from (flood routes only, NULL at 0 hops) |
 | `len`, `payload_len` | USMALLINT | packet and payload length in bytes |
-| `raw` | VARCHAR | the packet as received, hex; includes the path, so it differs per path |
 | `snr`, `rssi` | DOUBLE, SMALLINT | reception quality at the observer |
 | `score` | SMALLINT | observer-reported reception score, when present |
-| `direction` | VARCHAR | `rx` |
-| `payload`, `payload_b64` | VARCHAR | the original MQTT message, verbatim |
+| `channel_hash` | VARCHAR | types 5 and 6: one-byte channel hash; join `channels` |
+| `dest_hash`, `src_hash` | VARCHAR | types 0, 1, 2, 7, 8: one-byte node hashes |
+| `src_pubkey` | VARCHAR | type 7 (anonymous request): sender's full public key |
+| `adv_pubkey`, `adv_timestamp`, `adv_role`, `adv_lat`, `adv_lon`, `adv_name` | | type 4 (advert): the advertising node; role is `chat`, `repeater`, `room` or `sensor`; a 0, 0 location is NULL |
+| `raw` | VARCHAR | the packet as received, uppercase hex; includes the path, so it differs per path |
+| `payload_hex` | VARCHAR | the payload alone, without header or path |
+| `valid` | BOOLEAN | `raw` parsed cleanly; decoded fields are NULL when false |
 
 Packet types: 0 request, 1 response, 2 direct text message, 3 ack, 4 advert,
 5 group (channel) text, 6 group data, 7 anonymous request, 8 path, 9 trace,
 10 multipart, 11 control, 15 raw custom.
+
+`status` has `online`, `model`, `firmware`, `client`, `radio` (also split into
+`freq`, `bw`, `sf`, `cr`), `battery_mv`, `noise_floor`, `uptime_s`, `tx_air_s`,
+`rx_air_s`, `packets_sent`, `packets_received`, `recv_errors`, and the whole
+report as JSON in `status`.
 
 ## How to read it
 
@@ -71,8 +94,25 @@ Packet types: 0 request, 1 response, 2 direct text message, 3 ack, 4 advert,
 - Duplicates from the archive itself (its replicas, overlapping brokers,
   retained redeliveries, observers re-publishing a packet in a burst) are
   already removed. `copies > 1` marks where an observer re-published.
+- Path hops are prefixes of a node's public key. Name them with
+  `JOIN nodes n ON starts_with(n.pubkey, hop)`; a 1-byte hop can match several
+  nodes, so prefer `n.role = 'repeater'` and treat matches as likely, not certain.
 - Group (channel) messages are encrypted; only the packet metadata is useful
-  without channel keys.
+  without channel keys. Channel hashes are one byte, so `channels` names are
+  likely, not certain.
+
+## Observer quirks
+
+These are why `packets` decodes `raw` itself. `messages` still has the
+observers' own values.
+
+- `meshcore-packet-capture` sends timestamps with no offset, in local time,
+  sets `payload_len` to the packet length, and re-publishes each packet 127
+  times (merged into one row with `copies = 127`).
+- `meshcore-ha` sends lowercase hex and computes `payload_len` as if every
+  path hash were one byte.
+- `RemoteTerm` labels transport-flood packets `F`.
+- Some observers report a meaningless `battery_mv` (e.g. 64).
 
 ## Raw files
 

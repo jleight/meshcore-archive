@@ -22,6 +22,7 @@ import (
 	"text/template"
 	"time"
 
+	"github.com/jleight/meshcore-archive/internal/config"
 	archivesql "github.com/jleight/meshcore-archive/sql"
 )
 
@@ -39,6 +40,9 @@ type Options struct {
 	PublicURL string
 	// Users maps username to password.
 	Users map[string]string
+	// Archive describes the mesh, for the views and docs. Nil means the
+	// defaults.
+	Archive *config.Archive
 }
 
 // LoadUsers reads a JSON object of username to password.
@@ -60,6 +64,10 @@ func LoadUsers(path string) (map[string]string, error) {
 // Handler returns the server's routes.
 func Handler(o Options) (http.Handler, error) {
 	o.PublicURL = strings.TrimRight(o.PublicURL, "/")
+	if o.Archive == nil {
+		o.Archive = config.DefaultArchive()
+	}
+	views := []byte(archivesql.Views(o.Archive))
 
 	web, err := fs.Sub(webFS, "web")
 	if err != nil {
@@ -75,7 +83,7 @@ func Handler(o Options) (http.Handler, error) {
 	mux.HandleFunc("GET /v1/manifest.json", s.manifest)
 	mux.HandleFunc("GET /setup.sql", s.setup)
 	mux.HandleFunc("GET /views.sql", func(w http.ResponseWriter, r *http.Request) {
-		serveText(w, r, "text/plain; charset=utf-8", started, []byte(archivesql.Views))
+		serveText(w, r, "text/plain; charset=utf-8", started, views)
 	})
 	mux.HandleFunc("GET /llms.txt", s.llms)
 	mux.Handle("GET /v1/", http.StripPrefix("/v1/", parquetOnly(http.FileServer(http.Dir(o.Dir)))))
@@ -177,7 +185,7 @@ SET VARIABLE meshcore_files = (
     FROM read_json('%[1]s/v1/manifest.json')
 );
 
-%[2]s`, s.o.PublicURL, archivesql.Views)
+%[2]s`, s.o.PublicURL, archivesql.Views(s.o.Archive))
 }
 
 func (s *server) setup(w http.ResponseWriter, r *http.Request) {
@@ -186,7 +194,12 @@ func (s *server) setup(w http.ResponseWriter, r *http.Request) {
 
 func (s *server) llms(w http.ResponseWriter, r *http.Request) {
 	var b bytes.Buffer
-	if err := s.docs.Execute(&b, map[string]string{"URL": s.o.PublicURL, "Setup": s.setupSQL()}); err != nil {
+	if err := s.docs.Execute(&b, map[string]any{
+		"URL":      s.o.PublicURL,
+		"Setup":    s.setupSQL(),
+		"Archive":  s.o.Archive,
+		"Channels": s.o.Archive.ChannelNames(),
+	}); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}

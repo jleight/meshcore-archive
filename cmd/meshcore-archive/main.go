@@ -3,7 +3,8 @@
 //
 //	meshcore-archive record  -config recorder.yaml
 //	meshcore-archive compact -raw /data/raw -out /data/v1
-//	meshcore-archive serve   -dir /data/v1 -users users.json -public-url https://…
+//	meshcore-archive serve   -dir /data/v1 -users users.json -public-url https://… [-config archive.yaml]
+//	meshcore-archive sql     -dir /path/to/v1 [-config archive.yaml] > setup.sql
 package main
 
 import (
@@ -14,6 +15,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
@@ -21,6 +23,7 @@ import (
 	"github.com/jleight/meshcore-archive/internal/config"
 	"github.com/jleight/meshcore-archive/internal/record"
 	"github.com/jleight/meshcore-archive/internal/serve"
+	archivesql "github.com/jleight/meshcore-archive/sql"
 )
 
 func main() {
@@ -39,6 +42,8 @@ func main() {
 		err = runCompact(ctx, os.Args[2:])
 	case "serve":
 		err = runServe(ctx, os.Args[2:])
+	case "sql":
+		err = runSQL(os.Args[2:])
 	default:
 		usage()
 	}
@@ -49,7 +54,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: meshcore-archive record|compact|serve [flags]")
+	fmt.Fprintln(os.Stderr, "usage: meshcore-archive record|compact|serve|sql [flags]")
 	os.Exit(2)
 }
 
@@ -97,6 +102,7 @@ func runServe(ctx context.Context, args []string) error {
 	fs.StringVar(&o.PublicURL, "public-url", "", "externally visible base URL, e.g. https://archive.example.com")
 	users := fs.String("users", "/etc/meshcore-archive/users.json", "JSON object of username to password")
 	addr := fs.String("addr", ":8080", "listen address")
+	cfg := fs.String("config", "", "archive configuration file (time zones, channels); optional")
 	_ = fs.Parse(args)
 
 	if o.PublicURL == "" {
@@ -104,6 +110,9 @@ func runServe(ctx context.Context, args []string) error {
 	}
 	var err error
 	if o.Users, err = serve.LoadUsers(*users); err != nil {
+		return err
+	}
+	if o.Archive, err = loadArchive(*cfg); err != nil {
 		return err
 	}
 	h, err := serve.Handler(o)
@@ -122,4 +131,31 @@ func runServe(ctx context.Context, args []string) error {
 		return err
 	}
 	return nil
+}
+
+// runSQL prints a setup script that defines the views over a local copy or
+// mount of the archive, for `duckdb -init`.
+func runSQL(args []string) error {
+	fs := flag.NewFlagSet("sql", flag.ExitOnError)
+	dir := fs.String("dir", "/data/v1", "archive root, holding messages/")
+	cfg := fs.String("config", "", "archive configuration file (time zones, channels); optional")
+	_ = fs.Parse(args)
+
+	a, err := loadArchive(*cfg)
+	if err != nil {
+		return err
+	}
+	abs, err := filepath.Abs(*dir)
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Print(archivesql.Local(abs, a))
+	return err
+}
+
+func loadArchive(path string) (*config.Archive, error) {
+	if path == "" {
+		return config.DefaultArchive(), nil
+	}
+	return config.LoadArchive(path)
 }

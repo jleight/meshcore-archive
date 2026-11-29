@@ -24,11 +24,19 @@ GROUP BY packet_hash ORDER BY observers DESC LIMIT 25;`],
 FROM packets
 WHERE date >= current_date - 7
 GROUP BY origin ORDER BY receptions DESC;`],
-  ["Observer status", `SELECT origin, max(received_at) AS last_report,
-       arg_max(status->>'status', received_at) AS status,
-       arg_max(status->>'firmware_version', received_at) AS firmware
-FROM status
-GROUP BY origin ORDER BY last_report DESC;`],
+  ["Repeaters heard", `-- Which repeater each observer heard flood packets from
+SELECT p.origin, p.last_hop, any_value(n.name) AS repeater, count(*) AS receptions,
+       round(avg(p.snr), 1) AS avg_snr
+FROM packets p
+LEFT JOIN nodes n ON starts_with(n.pubkey, p.last_hop) AND n.role = 'repeater'
+WHERE p.date >= current_date - 1 AND p.last_hop IS NOT NULL
+GROUP BY ALL ORDER BY receptions DESC LIMIT 50;`],
+  ["Channels", `SELECT channel_hash, c.name, count(DISTINCT packet_hash) AS messages
+FROM packets LEFT JOIN channels c USING (channel_hash)
+WHERE date >= current_date - 7 AND channel_hash IS NOT NULL
+GROUP BY ALL ORDER BY messages DESC;`],
+  ["Observers", `SELECT origin, client, model, firmware, radio, online, last_status_at
+FROM observers ORDER BY last_status_at DESC;`],
   ["Schema", `DESCRIBE messages;`],
 ];
 
