@@ -108,7 +108,7 @@ Publishes the archive over HTTP, behind basic auth (everything but `/healthz`):
 
 | path | |
 |---|---|
-| `/` | dashboard, channel messages and SQL box, running DuckDB-Wasm in the browser over the Parquet |
+| `/` | web app, running DuckDB-Wasm in the browser over the Parquet: a dashboard, channel messages (`#/channels/<name>`), a SQL box, and DuckDB CLI setup |
 | `/llms.txt` | schema and quick start, written for agents |
 | `/setup.sql` | defines the views; reads the live manifest, so it never goes stale |
 | `/v1/manifest.json` | every Parquet file with its URL, date and size |

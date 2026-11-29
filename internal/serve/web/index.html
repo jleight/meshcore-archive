@@ -13,71 +13,92 @@
       <h1>MeshCore Archive</h1>
       <p class="sub" id="coverage">Loading…</p>
     </div>
-    <div class="range" role="group" aria-label="Time range">
+    <div class="range" id="range" role="group" aria-label="Time range">
       <button type="button" data-days="1">24h</button>
       <button type="button" data-days="7" aria-pressed="true">7d</button>
       <button type="button" data-days="30">30d</button>
       <button type="button" data-days="0">All</button>
     </div>
+    <nav aria-label="Pages">
+      <a href="#/dashboard" data-nav="dashboard">Dashboard</a>
+      <a href="#/channels" data-nav="channels">Channels</a>
+      <a href="#/query" data-nav="query">Query</a>
+      <a href="#/duckdb" data-nav="duckdb">DuckDB</a>
+    </nav>
   </header>
 
   <main>
-    <section class="tiles" aria-label="Totals">
-      <div class="tile"><span class="label">Receptions</span><span class="value" id="t-rx">–</span><span class="hint">observer × packet</span></div>
-      <div class="tile"><span class="label">Unique packets</span><span class="value" id="t-pk">–</span><span class="hint">distinct hashes</span></div>
-      <div class="tile"><span class="label">Observers</span><span class="value" id="t-obs">–</span><span class="hint">heard at least once</span></div>
-      <div class="tile"><span class="label">Duplicates dropped</span><span class="value" id="t-dup">–</span><span class="hint">re-published copies</span></div>
-    </section>
+    <div data-page="dashboard">
+      <section class="tiles" aria-label="Totals">
+        <div class="tile"><span class="label">Receptions</span><span class="value" id="t-rx">–</span><span class="hint">observer × packet</span></div>
+        <div class="tile"><span class="label">Unique packets</span><span class="value" id="t-pk">–</span><span class="hint">distinct hashes</span></div>
+        <div class="tile"><span class="label">Observers</span><span class="value" id="t-obs">–</span><span class="hint">heard at least once</span></div>
+        <div class="tile"><span class="label">Duplicates dropped</span><span class="value" id="t-dup">–</span><span class="hint">re-published copies</span></div>
+      </section>
 
-    <section class="card wide">
-      <h2>Receptions over time</h2>
-      <p class="note">Each packet counts once per observer that heard it.</p>
-      <div class="chart" id="c-time"></div>
-    </section>
+      <section class="card">
+        <h2>Receptions over time</h2>
+        <p class="note">Each packet counts once per observer that heard it.</p>
+        <div class="chart" id="c-time"></div>
+      </section>
 
-    <div class="grid">
-      <section class="card">
-        <h2>Receptions by observer</h2>
-        <p class="note">Top 15 in range.</p>
-        <div class="chart" id="c-obs"></div>
-      </section>
-      <section class="card">
-        <h2>Packet types</h2>
-        <p class="note">Unique packets, by MeshCore payload type.</p>
-        <div class="chart" id="c-type"></div>
-      </section>
-      <section class="card">
-        <h2>Observers per packet</h2>
-        <p class="note">How many observers heard each unique packet.</p>
-        <div class="chart" id="c-reach"></div>
-      </section>
-      <section class="card">
-        <h2>Re-published copies</h2>
-        <p class="note">Copies of the same reception an observer sent and the archive merged. Healthy observers send one.</p>
-        <div class="chart" id="c-dup"></div>
-      </section>
+      <div class="grid">
+        <section class="card">
+          <h2>Receptions by observer</h2>
+          <p class="note">Top 15 in range.</p>
+          <div class="chart" id="c-obs"></div>
+        </section>
+        <section class="card">
+          <h2>Packet types</h2>
+          <p class="note">Unique packets, by MeshCore payload type.</p>
+          <div class="chart" id="c-type"></div>
+        </section>
+        <section class="card">
+          <h2>Observers per packet</h2>
+          <p class="note">How many observers heard each unique packet.</p>
+          <div class="chart" id="c-reach"></div>
+        </section>
+        <section class="card">
+          <h2>Re-published copies</h2>
+          <p class="note">Copies of the same reception an observer sent and the archive merged. Healthy observers send one.</p>
+          <div class="chart" id="c-dup"></div>
+        </section>
+      </div>
     </div>
 
-    <section class="card wide">
-      <h2>Channel messages</h2>
-      <p class="note">Group text messages, decrypted in your browser with the server's channel keys. Add keys for other channels below.</p>
-      <p class="status" id="m-status" role="status"></p>
-      <div class="result messages" id="m-result"></div>
-      <details class="keys">
-        <summary>Channel keys</summary>
-        <p class="note">Add a channel the server doesn't list: a hashtag channel by name, or any channel by its key. What you add stays in this browser and is never sent anywhere.</p>
-        <p class="note" id="m-auto"></p>
-        <ul id="m-keys"></ul>
-        <form id="m-add" autocomplete="off">
-          <input id="m-name" placeholder="Name or #hashtag" aria-label="Channel name" spellcheck="false">
-          <input id="m-key" placeholder="Key in hex (blank for a #hashtag)" aria-label="Channel key" spellcheck="false">
-          <button type="submit">Add</button>
-        </form>
-        <p class="status" id="m-key-status" role="status"></p>
-      </details>
-    </section>
+    <div data-page="channels" hidden>
+      <p class="status" id="ch-status" role="status"></p>
+      <div class="channels">
+        <aside class="card">
+          <h2>Channels</h2>
+          <p class="note">Group text, decrypted in your browser.</p>
+          <ul class="channel-list" id="ch-list"></ul>
+          <p class="note" id="ch-unknown"></p>
+          <details class="keys">
+            <summary>Add a channel</summary>
+            <p class="note">A hashtag channel by name, or any channel by its key. What you add stays in this browser and is never sent anywhere.</p>
+            <ul id="ch-keys"></ul>
+            <form id="ch-add" autocomplete="off">
+              <input id="ch-name" placeholder="Name or #hashtag" aria-label="Channel name" spellcheck="false">
+              <input id="ch-key" placeholder="Key in hex (blank for a #hashtag)" aria-label="Channel key" spellcheck="false">
+              <button type="submit">Add</button>
+            </form>
+            <p class="status" id="ch-key-status" role="status"></p>
+          </details>
+        </aside>
+        <section class="card thread-card">
+          <div class="thread-head">
+            <h2 id="ch-title"></h2>
+            <p class="note" id="ch-meta"></p>
+          </div>
+          <div class="thread-scroll" id="ch-scroll">
+            <ol class="thread" id="ch-thread"></ol>
+          </div>
+        </section>
+      </div>
+    </div>
 
-    <section class="card wide">
+    <section class="card" data-page="query" hidden>
       <h2>Query</h2>
       <p class="note">DuckDB runs in your browser over the archive's Parquet files. Views: <code>packets</code>, <code>packet_summary</code>, <code>nodes</code>, <code>observers</code>, <code>status</code>, <code>channels</code>, <code>messages</code>. Filter on <code>date</code> to read fewer files.</p>
       <div class="examples" id="examples"></div>
@@ -90,7 +111,7 @@
       <div class="result" id="result"></div>
     </section>
 
-    <section class="card wide">
+    <section class="card" data-page="duckdb" hidden>
       <h2>Use it from DuckDB</h2>
       <p class="note">Or point an agent at <a href="llms.txt">llms.txt</a>, which has the schema and these steps.</p>
       <pre id="cli"></pre>
