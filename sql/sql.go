@@ -55,15 +55,27 @@ func configSQL(a *config.Archive) string {
 	}
 
 	b.WriteString("-- Known channels by their one-byte hash. An unknown channel can share a\n")
-	b.WriteString("-- hash with one of these, so a name is likely rather than certain.\n")
+	b.WriteString("-- hash with one of these, so a name is likely rather than certain. Channels\n")
+	b.WriteString("-- that share a hash share a row: name joins them, names lists them, and\n")
+	b.WriteString("-- keys lists their keys in hex (NULL where a private key isn't published).\n")
 	b.WriteString("CREATE OR REPLACE VIEW channels AS\nSELECT * FROM (VALUES")
 	for i, c := range a.ChannelNames() {
 		if i > 0 {
 			b.WriteString(",")
 		}
-		fmt.Fprintf(&b, "\n    (%s, %s)", quote(c.Hash), quote(c.Name))
+		names := make([]string, len(c.Names))
+		keys := make([]string, len(c.Keys))
+		for j := range c.Names {
+			names[j] = quote(c.Names[j])
+			keys[j] = "NULL"
+			if c.Keys[j] != "" {
+				keys[j] = quote(c.Keys[j])
+			}
+		}
+		fmt.Fprintf(&b, "\n    (%s, %s, [%s], [%s]::VARCHAR[])",
+			quote(c.Hash), quote(strings.Join(c.Names, " or ")), strings.Join(names, ", "), strings.Join(keys, ", "))
 	}
-	b.WriteString("\n) t(channel_hash, name);\n")
+	b.WriteString("\n) t(channel_hash, name, names, keys);\n")
 	return b.String()
 }
 

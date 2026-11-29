@@ -38,7 +38,9 @@ so DuckDB skips whole files and fetches far less over the network.
   software, model, firmware, radio settings.
 - `status`: observer status reports with typed columns, excluding retained
   redeliveries.
-- `channels`: known channel hashes ({{range $i, $c := .Channels}}{{if $i}}, {{end}}`{{$c.Hash}}` {{$c.Name}}{{end}}).
+- `channels`: known channels: `channel_hash`, `name`, and the lists `names`
+  and `keys` (hex secrets, NULL where a private key isn't published) for
+  every channel sharing that hash ({{range $i, $c := .Channels}}{{if $i}}, {{end}}`{{$c.Hash}}` {{range $j, $n := $c.Names}}{{if $j}} or {{end}}{{$n}}{{end}}{{end}}).
 - `messages`: every row as stored, including the original MQTT payload and
   the observer's own (sometimes wrong) packet fields.
 
@@ -97,9 +99,17 @@ report as JSON in `status`.
 - Path hops are prefixes of a node's public key. Name them with
   `JOIN nodes n ON starts_with(n.pubkey, hop)`; a 1-byte hop can match several
   nodes, so prefer `n.role = 'repeater'` and treat matches as likely, not certain.
-- Group (channel) messages are encrypted; only the packet metadata is useful
-  without channel keys. Channel hashes are one byte, so `channels` names are
-  likely, not certain.
+- Group (channel) messages are encrypted, and DuckDB can't decrypt them:
+  query `payload_hex` and decrypt outside SQL. Channel hashes are one byte, so
+  `channels` names are likely, not certain; a key whose MAC verifies is certain.
+- To decrypt a group text (`packet_type = 5`), take the secret from
+  `channels.keys` (a hashtag channel's is also the first 16 bytes of sha256 of
+  its name, `#` included; a 32-byte secret uses its first 16 bytes for AES): `payload_hex` is channel hash (1 byte), MAC (2), ciphertext.
+  The MAC is the first 2 bytes of HMAC-SHA256 over the ciphertext, keyed with
+  the secret zero-padded to 32 bytes. Decrypt with AES-128-ECB, no padding.
+  The plaintext is the sender's timestamp (uint32 LE), a flags byte, then
+  `sender: text`, zero-padded. Try every key listed for the hash and keep the
+  one whose MAC verifies. The web page does this in the browser.
 
 ## Observer quirks
 

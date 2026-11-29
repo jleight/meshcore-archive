@@ -17,8 +17,8 @@ import (
 )
 
 // Archive describes the mesh the archive records, for the views and the docs
-// that `serve` and `sql` publish. Nothing in it is secret once loaded: channel
-// keys are reduced to their one-byte hashes, and only those are published.
+// that `serve` and `sql` publish. Private channel keys are only published if
+// PublishChannelKeys is set; otherwise only their one-byte hashes are.
 type Archive struct {
 	// Description completes "Every packet that MeshCore observers in ...
 	// report", e.g. "the Western New York area". Optional.
@@ -34,6 +34,12 @@ type Archive struct {
 
 	// Channels to name in the channels view. Public is always included.
 	Channels []Channel `yaml:"channels"`
+
+	// PublishChannelKeys puts private channels' keys in the channels view, so
+	// the web page decrypts their messages without the viewer pasting a key.
+	// Everyone who can log in can then read them. Public and hashtag keys are
+	// always published, since anyone can derive them from the name.
+	PublishChannelKeys bool `yaml:"publishChannelKeys"`
 }
 
 // Channel is a group channel. A hashtag channel ("#name") needs no key: its
@@ -96,38 +102,59 @@ func (a *Archive) validate() error {
 // Hash is the channel's one-byte hash as uppercase hex, the first byte of
 // sha256(key). A hashtag channel's key is the first 16 bytes of sha256(name).
 func (c Channel) Hash() (string, error) {
-	if c.Name == "" {
-		return "", errors.New("name is required")
-	}
-	if strings.ContainsFunc(c.Name, unicode.IsControl) {
-		return "", fmt.Errorf("%q: name has control characters", c.Name)
-	}
-	var key []byte
-	if c.Key == "" {
-		if !strings.HasPrefix(c.Name, "#") {
-			return "", fmt.Errorf("%q needs a key; only hashtag channels (#name) derive theirs from the name", c.Name)
-		}
-		sum := sha256.Sum256([]byte(c.Name))
-		key = sum[:16]
-	} else {
-		var err error
-		if key, err = hex.DecodeString(c.Key); err != nil || (len(key) != 16 && len(key) != 32) {
-			return "", fmt.Errorf("%q: key must be 16 or 32 bytes of hex", c.Name)
-		}
+	key, err := c.Secret()
+	if err != nil {
+		return "", err
 	}
 	sum := sha256.Sum256(key)
 	return strings.ToUpper(hex.EncodeToString(sum[:1])), nil
 }
 
-// ChannelName is one row of the channels view.
-type ChannelName struct {
-	Hash string
-	Name string
+// Secret is the channel's key: the configured one, or for a hashtag channel
+// without one, the first 16 bytes of sha256(name).
+func (c Channel) Secret() ([]byte, error) {
+	if c.Name == "" {
+		return nil, errors.New("name is required")
+	}
+	if strings.ContainsFunc(c.Name, unicode.IsControl) {
+		return nil, fmt.Errorf("%q: name has control characters", c.Name)
+	}
+	if c.Key == "" {
+		if !strings.HasPrefix(c.Name, "#") {
+			return nil, fmt.Errorf("%q needs a key; only hashtag channels (#name) derive theirs from the name", c.Name)
+		}
+		sum := sha256.Sum256([]byte(c.Name))
+		return sum[:16], nil
+	}
+	key, err := hex.DecodeString(c.Key)
+	if err != nil || (len(key) != 16 && len(key) != 32) {
+		return nil, fmt.Errorf("%q: key must be 16 or 32 bytes of hex", c.Name)
+	}
+	return key, nil
 }
 
-// ChannelNames maps each known channel hash to its name, sorted by hash.
-// Public comes first unless a configured channel uses its key. Channels whose
-// hashes collide share a row, their names joined with " or ".
+// public reports whether anyone can know the channel's key: Public's, or a
+// hashtag channel's that matches its name.
+func (c Channel) public() bool {
+	key, err := c.Secret()
+	if err != nil {
+		return false
+	}
+	derived, _ := Channel{Name: c.Name}.Secret()
+	return strings.EqualFold(hex.EncodeToString(key), PublicChannelKey) || bytes.Equal(key, derived)
+}
+
+// ChannelName is one row of the channels view: a hash and every configured
+// channel that has it. Keys parallels Names, in lowercase hex, with "" where a
+// private key isn't published.
+type ChannelName struct {
+	Hash  string
+	Names []string
+	Keys  []string
+}
+
+// ChannelNames lists the known channel hashes with their names and keys,
+// sorted by hash. Public is included unless a configured channel uses its key.
 func (a *Archive) ChannelNames() []ChannelName {
 	channels := a.Channels
 	public := true
@@ -140,17 +167,28 @@ func (a *Archive) ChannelNames() []ChannelName {
 		channels = append([]Channel{{Name: "Public", Key: PublicChannelKey}}, channels...)
 	}
 
-	names := map[string][]string{}
+	rows := map[string]*ChannelName{}
 	for _, c := range channels {
 		h, err := c.Hash()
 		if err != nil {
 			continue // rejected by validate
 		}
-		names[h] = append(names[h], c.Name)
+		key := ""
+		if c.public() || a.PublishChannelKeys {
+			secret, _ := c.Secret()
+			key = hex.EncodeToString(secret)
+		}
+		r := rows[h]
+		if r == nil {
+			r = &ChannelName{Hash: h}
+			rows[h] = r
+		}
+		r.Names = append(r.Names, c.Name)
+		r.Keys = append(r.Keys, key)
 	}
-	out := make([]ChannelName, 0, len(names))
-	for h, n := range names {
-		out = append(out, ChannelName{Hash: h, Name: strings.Join(n, " or ")})
+	out := make([]ChannelName, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, *r)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Hash < out[j].Hash })
 	return out

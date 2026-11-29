@@ -113,3 +113,20 @@ pre {
   margin: 0; padding: 12px; overflow-x: auto; font-size: 12.5px; line-height: 1.5;
   background: var(--bg); border: 1px solid var(--border); border-radius: 8px;
 }
+
+.messages { max-height: 560px; }
+.messages td.text { white-space: normal; min-width: 260px; overflow-wrap: anywhere; }
+.messages td.who { max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
+
+.keys { margin-top: 12px; }
+.keys summary { cursor: pointer; font-size: 14px; }
+.keys ul { list-style: none; padding: 0; margin: 0 0 8px; }
+.keys li { display: flex; align-items: center; gap: 8px; padding: 4px 0; font-size: 13px; }
+.keys li code { color: var(--text-secondary); }
+.keys form { display: flex; flex-wrap: wrap; gap: 8px; }
+input {
+  font: inherit; font-size: 13px; padding: 6px 10px; min-width: 0; flex: 1 1 200px;
+  color: var(--text-primary); background: var(--bg);
+  border: 1px solid var(--border); border-radius: 8px;
+}
+.keys input#m-key { font-family: var(--mono); flex-basis: 320px; }

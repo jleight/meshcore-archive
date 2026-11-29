@@ -104,27 +104,33 @@ FROM packets ORDER BY origin;`
 	}
 }
 
-// The channels view names configured channels by hash, without ever
-// containing their keys.
+// The channels view names configured channels by hash, with the keys anyone
+// could derive, and private keys only when publishing them is turned on.
 func TestChannels(t *testing.T) {
 	duckdb := duckdbPath(t)
 	secret := "0123456789abcdef0123456789abcdef"
-	cfg := &config.Archive{
-		TimeZone: "UTC",
-		Channels: []config.Channel{{Name: "#test"}, {Name: "It's private", Key: secret}},
-	}
-	script := Views(cfg)
-	if strings.Contains(strings.ToLower(script), secret) {
-		t.Fatal("script contains a channel key")
-	}
-	out, err := exec.Command(duckdb, "-no-agent", "-csv", "-noheader", "-c",
-		configSQL(cfg)+"\nSELECT channel_hash, name FROM channels ORDER BY ALL;").CombinedOutput()
-	if err != nil {
-		t.Fatalf("%s: %s", err, out)
-	}
-	got := strings.TrimSpace(string(out))
-	want := "11,Public\n22,\"It's private\"\nD9,#test"
-	if got != want {
-		t.Errorf("got\n%s\nwant\n%s", got, want)
+	test := "9cd8fcf22a47333b591d96a2b848b73f" // first 16 bytes of sha256("#test")
+	for _, publish := range []bool{false, true} {
+		cfg := &config.Archive{
+			TimeZone:           "UTC",
+			Channels:           []config.Channel{{Name: "#test"}, {Name: "It's private", Key: secret}},
+			PublishChannelKeys: publish,
+		}
+		if got := strings.Contains(strings.ToLower(Views(cfg)), secret); got != publish {
+			t.Errorf("publish %v: script contains the private key: %v", publish, got)
+		}
+		out, err := exec.Command(duckdb, "-no-agent", "-csv", "-noheader", "-c",
+			configSQL(cfg)+"\nSELECT channel_hash, name, keys[1] FROM channels ORDER BY ALL;").CombinedOutput()
+		if err != nil {
+			t.Fatalf("%s: %s", err, out)
+		}
+		private := "NULL"
+		if publish {
+			private = secret
+		}
+		want := "11,Public," + config.PublicChannelKey + "\n22,\"It's private\"," + private + "\nD9,#test," + test
+		if got := strings.TrimSpace(string(out)); got != want {
+			t.Errorf("publish %v: got\n%s\nwant\n%s", publish, got, want)
+		}
 	}
 }

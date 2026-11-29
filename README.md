@@ -108,7 +108,7 @@ Publishes the archive over HTTP, behind basic auth (everything but `/healthz`):
 
 | path | |
 |---|---|
-| `/` | dashboard and SQL box, running DuckDB-Wasm in the browser over the Parquet |
+| `/` | dashboard, channel messages and SQL box, running DuckDB-Wasm in the browser over the Parquet |
 | `/llms.txt` | schema and quick start, written for agents |
 | `/setup.sql` | defines the views; reads the live manifest, so it never goes stale |
 | `/v1/manifest.json` | every Parquet file with its URL, date and size |
@@ -139,10 +139,21 @@ channels:
   - name: "#test"
   - name: Club
     key: 0123456789abcdef0123456789abcdef
+
+# Publish private channels' keys to everyone who can log in, so the page
+# decrypts their messages. Off by default.
+publishChannelKeys: true
 ```
 
-Keys are never published: the server reduces each to its one-byte channel
-hash, and the views only ever see the hash and name. The names are visible to
+The `channels` view carries each channel's hash, name and key. Public and
+hashtag keys are always included, since anyone can derive them from the name.
+Private keys are included only with `publishChannelKeys: true`, and then
+anyone who can log in can read them in `/setup.sql`, `/views.sql` and the
+view. Without it, private channels appear by hash and name only.
+
+The page decrypts channel messages in the browser with those keys. Viewers can
+add more (a hashtag name, or any channel's key), which stay in their
+browser's localStorage and are never sent anywhere. The names are visible to
 anyone who can log in. Unknown fields are errors, so a typo fails at startup
 rather than being ignored.
 
