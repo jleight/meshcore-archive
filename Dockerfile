@@ -1,0 +1,32 @@
+# One image for both jobs: `record` (Deployment) and `compact` (CronJob). The
+# compactor drives the DuckDB CLI, which needs glibc, hence Debian over
+# distroless.
+
+FROM golang:1.27 AS build
+ARG TARGETOS TARGETARCH
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY . .
+RUN CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH} \
+    go build -trimpath -ldflags='-s -w' -o /out/meshcore-archive ./cmd/meshcore-archive
+
+# Latest DuckDB release on every build. The image is rebuilt on a schedule, so
+# this tracks upstream without a pin to bump.
+FROM debian:trixie-slim AS duckdb
+ARG TARGETARCH
+ADD https://github.com/duckdb/duckdb/releases/latest/download/duckdb-cli-linux-${TARGETARCH}.tar.gz /tmp/duckdb.tar.gz
+RUN tar -xzf /tmp/duckdb.tar.gz -C /usr/local/bin duckdb && /usr/local/bin/duckdb -version
+
+FROM debian:trixie-slim
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates tzdata \
+ && rm -rf /var/lib/apt/lists/*
+COPY --from=duckdb /usr/local/bin/duckdb /usr/local/bin/duckdb
+COPY --from=build /out/meshcore-archive /usr/local/bin/meshcore-archive
+
+# DuckDB keeps its extension cache and history under $HOME; point it at the
+# writable /tmp so the root filesystem can stay read-only.
+ENV HOME=/tmp
+USER 1000:1000
+ENTRYPOINT ["meshcore-archive"]

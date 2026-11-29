@@ -1,0 +1,4 @@
+/meshcore-archive
+/data/
+*.parquet
+*.ndjson.zst
