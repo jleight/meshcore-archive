@@ -8,7 +8,7 @@ broker A ──┐   record (×2 replicas)        compact (hourly CronJob)
 broker B ──┴─► raw/date=…/hour=…/*.ndjson.zst ─► v1/messages/date=…/HH.parquet ─► day.parquet
 ```
 
-One binary, two subcommands.
+One binary, three subcommands: `record`, `compact` and `serve`.
 
 ## `record`
 
@@ -102,16 +102,43 @@ day, delete its `day.parquet` (and any hourly files) and run
 `compact -now <a time after that day>` while the raw segments are still kept.
 Changing the deduplication rules works the same way.
 
-## Querying
+## `serve`
+
+Publishes the archive over HTTP, behind basic auth (everything but `/healthz`):
+
+| path | |
+|---|---|
+| `/` | dashboard and SQL box, running DuckDB-Wasm in the browser over the Parquet |
+| `/llms.txt` | schema and quick start, written for agents |
+| `/setup.sql` | defines the views; reads the live manifest, so it never goes stale |
+| `/v1/manifest.json` | every Parquet file with its URL, date and size |
+| `/v1/messages/…` | the Parquet files, with range requests |
 
 ```sh
-ARCHIVE=/path/to/v1 duckdb -init sql/views.sql
+meshcore-archive serve -dir /data/v1 -users users.json -public-url https://archive.example.com
+```
+
+`users.json` is a JSON object of username to password.
+
+DuckDB binds a view's files when the view is created, so a prebuilt catalog
+would have to be written by something that can fetch the public URLs. Instead,
+clients run `setup.sql`, which lists the files from the manifest at that moment.
+
+## Querying
+
+Over HTTPS, see `/llms.txt` on the server. On a local copy or mount:
+
+```sh
+ARCHIVE=/path/to/v1 duckdb -init sql/local.sql
 ```
 
 ```sql
 -- Packets heard per observer per day
 SELECT date, origin, count(*) FROM packets GROUP BY ALL ORDER BY ALL;
 ```
+
+The views are defined once, in `sql/views.sql`, over the files in the
+`meshcore_files` variable.
 
 ## Development
 

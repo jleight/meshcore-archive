@@ -1,0 +1,89 @@
+# MeshCore Archive
+
+> Every packet that MeshCore observers in the Western New York area report to
+> their MQTT brokers, deduplicated and stored as Parquet. Query it with DuckDB
+> over HTTPS. Everything here needs HTTP basic auth.
+
+Base URL: {{.URL}}
+
+## Quick start (DuckDB CLI)
+
+Ask the user for credentials if you don't have them. Then, in one shot:
+
+```sh
+duckdb -c "
+CREATE SECRET meshcore (TYPE http, SCOPE '{{.URL}}/',
+  EXTRA_HTTP_HEADERS MAP {'Authorization': 'Basic ' || to_base64(encode('USER:PASSWORD'))});
+$(curl -fsu USER:PASSWORD {{.URL}}/setup.sql)
+SELECT origin, count(*) AS receptions FROM packets
+WHERE date >= current_date - 7 GROUP BY ALL ORDER BY receptions DESC;"
+```
+
+`setup.sql` reads the live file list from `/v1/manifest.json` and defines the
+views below. It's regenerated on every request, so fetch it fresh each session.
+
+Always filter on `date` (a `DATE`, UTC) when you can: it is the Hive partition,
+so DuckDB skips whole files and fetches far less over the network.
+
+## Views
+
+- `packets`: one row per observer hearing a packet. This is what you want for
+  almost everything.
+- `status`: observer status reports (firmware, battery, radio stats in the
+  `status` JSON column), excluding retained redeliveries.
+- `messages`: every row, all columns, including the original MQTT payload.
+
+## Columns (`messages`; `packets` and `status` are subsets)
+
+| column | type | meaning |
+|---|---|---|
+| `date` | DATE | UTC day of `received_at`; the partition key |
+| `received_at` | TIMESTAMPTZ | when the archive first received the message |
+| `event_at` | TIMESTAMPTZ | the observer's own timestamp; can be stale or wrong |
+| `region` | VARCHAR | IATA-style region from the topic, e.g. `BUF` |
+| `origin_id` | VARCHAR | observer public key (hex); stable identity |
+| `origin` | VARCHAR | observer display name; can change, prefer `origin_id` for grouping |
+| `kind` | VARCHAR | `packets` or `status` (last topic segment) |
+| `topic` | VARCHAR | MQTT topic, `meshcore/<region>/<origin_id>/<kind>` |
+| `brokers` | VARCHAR[] | which brokers delivered it |
+| `copies` | INTEGER | re-published copies merged into this row; 1 is normal |
+| `retained` | BOOLEAN | only ever seen as an MQTT retained redelivery |
+| `packet_hash` | VARCHAR | MeshCore packet hash; identical for every observer and path |
+| `packet_type` | UTINYINT | payload type, see below |
+| `route` | VARCHAR | route type: `F` flood, `D` direct, `T` transport flood, ... |
+| `len`, `payload_len` | USMALLINT | packet and payload length in bytes |
+| `raw` | VARCHAR | the packet as received, hex; includes the path, so it differs per path |
+| `snr`, `rssi` | DOUBLE, SMALLINT | reception quality at the observer |
+| `score` | SMALLINT | observer-reported reception score, when present |
+| `direction` | VARCHAR | `rx` |
+| `payload`, `payload_b64` | VARCHAR | the original MQTT message, verbatim |
+
+Packet types: 0 request, 1 response, 2 direct text message, 3 ack, 4 advert,
+5 group (channel) text, 6 group data, 7 anonymous request, 8 path, 9 trace,
+10 multipart, 11 control, 15 raw custom.
+
+## How to read it
+
+- One RF packet heard by N observers is N rows sharing a `packet_hash`.
+  `count(DISTINCT packet_hash)` counts packets; `count(*)` counts receptions.
+- The same observer can hear one packet several times via different repeaters.
+  Those rows share `packet_hash` but have different `raw` (the path differs).
+- Duplicates from the archive itself (its replicas, overlapping brokers,
+  retained redeliveries, observers re-publishing a packet in a burst) are
+  already removed. `copies > 1` marks where an observer re-published.
+- Group (channel) messages are encrypted; only the packet metadata is useful
+  without channel keys.
+
+## Raw files
+
+- `{{.URL}}/v1/manifest.json`: every Parquet file with its URL, date and size.
+- `{{.URL}}/v1/messages/date=YYYY-MM-DD/day.parquet`: one file per finished
+  day. The current day is in hourly files, `HH.parquet`, which are replaced by
+  `day.parquet` after midnight UTC, so re-fetch the manifest rather than caching
+  file lists.
+
+## setup.sql, for reference
+
+```sql
+{{.Setup}}
+```

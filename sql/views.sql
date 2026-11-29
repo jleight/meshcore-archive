@@ -1,16 +1,18 @@
--- Views over a local copy (or mount) of the archive, for ad-hoc analysis:
+-- The archive's views, defined over the Parquet files listed in the
+-- meshcore_files variable. Set it first, then run this file:
 --
---   ARCHIVE=/Volumes/Backups/.../v1 duckdb -init sql/views.sql
+--   * over HTTPS, fetch /setup.sql, which sets it from /v1/manifest.json;
+--   * on a local copy or mount, run sql/local.sql.
 --
--- ARCHIVE is the directory holding messages/.
-
-SET VARIABLE archive = getenv('ARCHIVE');
+-- The schema is v1 and stable, so only the first file's schema is read.
 
 CREATE OR REPLACE VIEW messages AS
 SELECT *
-FROM read_parquet(getvariable('archive') || '/messages/*/*.parquet', hive_partitioning = true, union_by_name = true);
+FROM read_parquet(getvariable('meshcore_files'), hive_partitioning = true);
 
--- One row per observer hearing a packet.
+-- One row per observer hearing a packet. The same RF packet heard by several
+-- observers shares a packet_hash; copies of it that took different repeater
+-- paths have different raw bytes.
 CREATE OR REPLACE VIEW packets AS
 SELECT
     date, received_at, event_at, region, origin_id, origin, brokers, copies,

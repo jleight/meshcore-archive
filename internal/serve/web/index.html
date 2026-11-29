@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MeshCore Archive</title>
+  <meta name="description" content="Deduplicated MeshCore observer traffic, queryable in the browser or from DuckDB.">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="top">
+    <div>
+      <h1>MeshCore Archive</h1>
+      <p class="sub" id="coverage">Loading…</p>
+    </div>
+    <div class="range" role="group" aria-label="Time range">
+      <button type="button" data-days="1">24h</button>
+      <button type="button" data-days="7" aria-pressed="true">7d</button>
+      <button type="button" data-days="30">30d</button>
+      <button type="button" data-days="0">All</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="tiles" aria-label="Totals">
+      <div class="tile"><span class="label">Receptions</span><span class="value" id="t-rx">–</span><span class="hint">observer × packet</span></div>
+      <div class="tile"><span class="label">Unique packets</span><span class="value" id="t-pk">–</span><span class="hint">distinct hashes</span></div>
+      <div class="tile"><span class="label">Observers</span><span class="value" id="t-obs">–</span><span class="hint">heard at least once</span></div>
+      <div class="tile"><span class="label">Duplicates dropped</span><span class="value" id="t-dup">–</span><span class="hint">re-published copies</span></div>
+    </section>
+
+    <section class="card wide">
+      <h2>Receptions over time</h2>
+      <p class="note">Each packet counts once per observer that heard it.</p>
+      <div class="chart" id="c-time"></div>
+    </section>
+
+    <div class="grid">
+      <section class="card">
+        <h2>Receptions by observer</h2>
+        <p class="note">Top 15 in range.</p>
+        <div class="chart" id="c-obs"></div>
+      </section>
+      <section class="card">
+        <h2>Packet types</h2>
+        <p class="note">Unique packets, by MeshCore payload type.</p>
+        <div class="chart" id="c-type"></div>
+      </section>
+      <section class="card">
+        <h2>Observers per packet</h2>
+        <p class="note">How many observers heard each unique packet.</p>
+        <div class="chart" id="c-reach"></div>
+      </section>
+      <section class="card">
+        <h2>Re-published copies</h2>
+        <p class="note">Copies of the same reception an observer sent and the archive merged. Healthy observers send one.</p>
+        <div class="chart" id="c-dup"></div>
+      </section>
+    </div>
+
+    <section class="card wide">
+      <h2>Query</h2>
+      <p class="note">DuckDB runs in your browser over the archive's Parquet files. Views: <code>messages</code>, <code>packets</code>, <code>status</code>. Filter on <code>date</code> to read fewer files.</p>
+      <div class="examples" id="examples"></div>
+      <textarea id="sql" spellcheck="false" aria-label="SQL query"></textarea>
+      <div class="actions">
+        <button type="button" id="run" class="primary">Run <kbd>⌘↵</kbd></button>
+        <button type="button" id="csv" disabled>Download CSV</button>
+        <span class="status" id="qstatus" role="status"></span>
+      </div>
+      <div class="result" id="result"></div>
+    </section>
+
+    <section class="card wide">
+      <h2>Use it from DuckDB</h2>
+      <p class="note">Or point an agent at <a href="llms.txt">llms.txt</a>, which has the schema and these steps.</p>
+      <pre id="cli"></pre>
+    </section>
+  </main>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

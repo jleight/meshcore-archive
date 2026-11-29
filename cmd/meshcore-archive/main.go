@@ -3,12 +3,15 @@
 //
 //	meshcore-archive record  -config recorder.yaml
 //	meshcore-archive compact -raw /data/raw -out /data/v1
+//	meshcore-archive serve   -dir /data/v1 -users users.json -public-url https://…
 package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
+	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
@@ -17,6 +20,7 @@ import (
 	"github.com/jleight/meshcore-archive/internal/compact"
 	"github.com/jleight/meshcore-archive/internal/config"
 	"github.com/jleight/meshcore-archive/internal/record"
+	"github.com/jleight/meshcore-archive/internal/serve"
 )
 
 func main() {
@@ -33,6 +37,8 @@ func main() {
 		err = runRecord(ctx, os.Args[2:])
 	case "compact":
 		err = runCompact(ctx, os.Args[2:])
+	case "serve":
+		err = runServe(ctx, os.Args[2:])
 	default:
 		usage()
 	}
@@ -43,7 +49,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: meshcore-archive record|compact [flags]")
+	fmt.Fprintln(os.Stderr, "usage: meshcore-archive record|compact|serve [flags]")
 	os.Exit(2)
 }
 
@@ -82,4 +88,38 @@ func runCompact(ctx context.Context, args []string) error {
 		o.Now = t
 	}
 	return compact.Run(ctx, o)
+}
+
+func runServe(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("serve", flag.ExitOnError)
+	o := serve.Options{}
+	fs.StringVar(&o.Dir, "dir", "/data/v1", "archive root, holding messages/")
+	fs.StringVar(&o.PublicURL, "public-url", "", "externally visible base URL, e.g. https://archive.example.com")
+	users := fs.String("users", "/etc/meshcore-archive/users.json", "JSON object of username to password")
+	addr := fs.String("addr", ":8080", "listen address")
+	_ = fs.Parse(args)
+
+	if o.PublicURL == "" {
+		return errors.New("-public-url is required")
+	}
+	var err error
+	if o.Users, err = serve.LoadUsers(*users); err != nil {
+		return err
+	}
+	h, err := serve.Handler(o)
+	if err != nil {
+		return err
+	}
+
+	srv := &http.Server{Addr: *addr, Handler: h, ReadHeaderTimeout: 10 * time.Second}
+	go func() {
+		<-ctx.Done()
+		shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_ = srv.Shutdown(shutdown)
+	}()
+	if err := srv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	return nil
 }
