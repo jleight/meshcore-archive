@@ -104,7 +104,16 @@ Changing the deduplication rules works the same way.
 
 ## `serve`
 
-Publishes the archive over HTTP, behind basic auth (everything but `/healthz`):
+Publishes the archive over HTTP. Everything but `/healthz` and `/login` needs
+one of the users in `users.json`, either way:
+
+- **HTTP basic auth**, for DuckDB, curl and agents. A request without
+  credentials gets a `401` with a basic-auth challenge.
+- **A session cookie**, for browsers. A browser loading a page without one is
+  sent to `/login`, and logging in keeps it signed in for `-session-ttl`
+  (default 30 days). The cookie is signed with a key derived from the user's
+  password, so it needs no extra secret, survives restarts and works across
+  replicas; changing a password or removing the user signs them out.
 
 | path | |
 |---|---|

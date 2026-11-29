@@ -134,6 +134,9 @@ nav a {
   color: var(--text-secondary); text-decoration: none; border-bottom: 2px solid transparent;
 }
 nav a:hover { color: var(--text-primary); }
+nav .logout { margin: 0 0 0 auto; display: flex; align-items: center; }
+nav .logout button { border: 0; background: transparent; color: var(--text-secondary); font-size: 13px; padding: 6px 4px; white-space: nowrap; }
+nav .logout button:hover { color: var(--text-primary); }
 nav a[aria-current="page"] { color: var(--text-primary); border-bottom-color: var(--series-1); font-weight: 600; }
 
 #ch-status:empty { display: none; }

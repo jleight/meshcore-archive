@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Log in · MeshCore Archive</title>
+  <style>
+    /* Self-contained: the page's stylesheet is behind the login. */
+    :root {
+      color-scheme: light;
+      --bg: #f6f6f4; --surface-1: #ffffff; --border: #e3e3df;
+      --text-primary: #191919; --text-secondary: #666666;
+      --series-1: #257de0; --error: #c62828;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        color-scheme: dark;
+        --bg: #111111; --surface-1: #191919; --border: #2c2c2c;
+        --text-primary: #efefef; --text-secondary: #9c9c9c;
+        --series-1: #338ced; --error: #eb6263;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 16px;
+      background: var(--bg); color: var(--text-primary);
+      font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+    }
+    form {
+      width: 100%; max-width: 340px; padding: 24px;
+      background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px;
+    }
+    h1 { font-size: 20px; margin: 0 0 4px; }
+    p { margin: 0 0 18px; color: var(--text-secondary); font-size: 13px; }
+    label { display: block; font-size: 13px; margin-bottom: 12px; }
+    input {
+      display: block; width: 100%; margin-top: 4px; padding: 8px 10px;
+      font: inherit; color: var(--text-primary); background: var(--bg);
+      border: 1px solid var(--border); border-radius: 8px;
+    }
+    button {
+      width: 100%; margin-top: 6px; padding: 8px 12px; cursor: pointer;
+      font: inherit; color: #fff; background: var(--series-1);
+      border: 1px solid var(--series-1); border-radius: 8px;
+    }
+    .error { color: var(--error); margin: 0 0 12px; }
+  </style>
+</head>
+<body>
+  <form method="post" action="login">
+    <h1>MeshCore Archive</h1>
+    <p>Log in to see the archive.</p>
+    {{with .Error}}<p class="error" role="alert">{{.}}</p>{{end}}
+    <label>Username <input name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus></label>
+    <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
+    <input type="hidden" name="next" value="{{.Next}}">
+    <input type="hidden" name="hash" id="hash">
+    <button type="submit">Log in</button>
+  </form>
+  <script>
+    // The page's own route (#/channels/…) never reaches the server, so carry
+    // it through the login by hand.
+    document.getElementById("hash").value = location.hash;
+  </script>
+</body>
+</html>

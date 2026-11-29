@@ -1,7 +1,8 @@
 // Package serve publishes the archive over HTTP: the Parquet files, a live
 // manifest of them, a setup script that defines the views, and a web page
 // that queries them in the browser with DuckDB-Wasm. Everything but /healthz
-// sits behind HTTP basic auth.
+// and /login needs a user: HTTP basic auth, or a session cookie from logging
+// in (see session.go).
 package serve
 
 import (
@@ -43,6 +44,8 @@ type Options struct {
 	// Archive describes the mesh, for the views and docs. Nil means the
 	// defaults.
 	Archive *config.Archive
+	// SessionTTL is how long a browser stays logged in. Defaults to 30 days.
+	SessionTTL time.Duration
 }
 
 // LoadUsers reads a JSON object of username to password.
@@ -66,6 +69,9 @@ func Handler(o Options) (http.Handler, error) {
 	o.PublicURL = strings.TrimRight(o.PublicURL, "/")
 	if o.Archive == nil {
 		o.Archive = config.DefaultArchive()
+	}
+	if o.SessionTTL <= 0 {
+		o.SessionTTL = 30 * 24 * time.Hour
 	}
 	views := []byte(archivesql.Views(o.Archive))
 
@@ -91,6 +97,9 @@ func Handler(o Options) (http.Handler, error) {
 
 	root := http.NewServeMux()
 	root.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
+	root.HandleFunc("GET /login", s.loginForm)
+	root.HandleFunc("POST /login", s.login)
+	root.HandleFunc("POST /logout", s.logout)
 	root.Handle("/", s.auth(mux))
 	return logRequests(root), nil
 }
@@ -210,19 +219,6 @@ func (s *server) llms(w http.ResponseWriter, r *http.Request) {
 // embedded files, which only change with a new build.
 var started = time.Now()
 
-// auth enforces basic auth against the configured users.
-func (s *server) auth(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		user, pass, ok := r.BasicAuth()
-		if !ok || !s.valid(user, pass) {
-			w.Header().Set("WWW-Authenticate", `Basic realm="meshcore-archive", charset="UTF-8"`)
-			http.Error(w, "unauthorized", http.StatusUnauthorized)
-			return
-		}
-		next.ServeHTTP(w, r)
-	})
-}
-
 func (s *server) valid(user, pass string) bool {
 	want, ok := s.o.Users[user]
 	if !ok {
@@ -285,9 +281,9 @@ func logRequests(next http.Handler) http.Handler {
 		}
 		start := time.Now()
 		sw := &statusWriter{ResponseWriter: w}
+		r, user := withUserSlot(r)
 		next.ServeHTTP(sw, r)
-		user, _, _ := r.BasicAuth()
 		logger.Info("request", "method", r.Method, "path", r.URL.Path, "status", sw.status, "bytes", sw.bytes,
-			"user", user, "took", time.Since(start).Round(time.Millisecond).String())
+			"user", *user, "took", time.Since(start).Round(time.Millisecond).String())
 	})
 }

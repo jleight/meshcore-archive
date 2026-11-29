@@ -103,6 +103,7 @@ func runServe(ctx context.Context, args []string) error {
 	users := fs.String("users", "/etc/meshcore-archive/users.json", "JSON object of username to password")
 	addr := fs.String("addr", ":8080", "listen address")
 	cfg := fs.String("config", "", "archive configuration file (time zones, channels); optional")
+	fs.DurationVar(&o.SessionTTL, "session-ttl", 30*24*time.Hour, "how long a browser stays logged in")
 	_ = fs.Parse(args)
 
 	if o.PublicURL == "" {
