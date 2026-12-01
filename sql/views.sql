@@ -87,8 +87,13 @@ SELECT
     -- start with the destination's hash. All but the anonymous request follow
     -- it with the sender's hash, while the anonymous request sends its whole
     -- public key.
-    CASE WHEN pt IN (0, 1, 2, 7, 8) THEN substr(body, 1, 2) END AS dest_hash,
-    CASE WHEN pt IN (0, 1, 2, 7, 8) THEN substr(body, 3, 2) END AS src_hash,
+    --
+    -- Those types are tested as bits of a mask (391 = bits 0, 1, 2, 7 and 8),
+    -- not with IN (0, 1, 2, 7, 8): DuckDB plans an IN list of five or more
+    -- values (or list_contains, which it rewrites to IN) as a join it never
+    -- prunes, so every query on this view would read all of raw.
+    CASE WHEN (391 >> pt) & 1 = 1 THEN substr(body, 1, 2) END AS dest_hash,
+    CASE WHEN (391 >> pt) & 1 = 1 THEN substr(body, 3, 2) END AS src_hash,
     CASE WHEN pt = 7 AND length(body) >= 66 THEN substr(body, 3, 64) END AS src_pubkey,
     -- Adverts: public key (32), timestamp (4), signature (64), flags (1), then
     -- latitude and longitude (4 each, millionths of a degree) if flag 0x10,

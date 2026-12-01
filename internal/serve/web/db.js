@@ -34,6 +34,12 @@ async function connect() {
   const db = new duckdb.AsyncDuckDB(new duckdb.ConsoleLogger(duckdb.LogLevel.WARNING), new Worker(workerUrl));
   await db.instantiate(bundle.mainModule, bundle.pthreadWorker);
   URL.revokeObjectURL(workerUrl);
+  // Read Parquet with range requests, fetching only the columns and row
+  // groups a query needs. Left to its defaults, DuckDB-Wasm downloads every
+  // file whole. The server always answers range requests.
+  await db.open({
+    filesystem: { reliableHeadRequests: true, allowFullHTTPReads: false, forceFullHTTPReads: false },
+  });
   conn = await db.connect();
 
   const [manifest, views] = await Promise.all([
