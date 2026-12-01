@@ -2,7 +2,7 @@
 // router (#/dashboard, #/channels/<name>, #/query, #/duckdb) that shows one
 // page at a time, so switching pages never reloads the archive.
 
-import { $, allRegions, defaultRegions, range, ready, setRegions } from "./db.js";
+import { $, allRegions, defaultRegions, range, ready, runsOnServer, setRegions } from "./db.js";
 import * as dashboard from "./dashboard.js";
 import * as channels from "./channels.js";
 import * as query from "./query.js";
@@ -98,7 +98,11 @@ function start() {
 
 // --- Region picker ----------------------------------------------------------
 
-const mb = (bytes) => `${(bytes / 1e6).toFixed(bytes < 1e7 ? 1 : 0)} MB`;
+// A data size: KB below a megabyte, so small regions don't all read "0.0 MB".
+const mb = (bytes) =>
+  bytes < 1e3 ? "<1 KB"
+  : bytes < 1e6 ? `${Math.round(bytes / 1e3)} KB`
+  : `${(bytes / 1e6).toFixed(bytes < 1e7 ? 1 : 0)} MB`;
 let regionTimer;
 
 function renderRegions() {
@@ -106,7 +110,10 @@ function renderRegions() {
   const picked = new Set(range.regions);
   const list = $("regions-list");
   list.replaceChildren();
-  for (const r of regions) {
+  // Picked regions first. Only when the list is built, so it doesn't reorder
+  // under the pointer while picking.
+  const ordered = [...regions.filter((r) => picked.has(r.name)), ...regions.filter((r) => !picked.has(r.name))];
+  for (const r of ordered) {
     const li = document.createElement("li");
     const label = document.createElement("label");
     const box = document.createElement("input");
@@ -139,10 +146,13 @@ function syncRegions() {
   $("regions-list").querySelectorAll("input").forEach((b) => (b.checked = picked.has(b.value)));
   const bytes = regions.filter((r) => picked.has(r.name)).reduce((n, r) => n + r.bytes, 0);
   const names = range.regions;
+  // The size is what the browser downloads; with queries on the server it
+  // downloads none of it.
+  const size = runsOnServer() ? "" : ` · ${mb(bytes)}`;
   $("regions-label").textContent =
-    names.length === regions.length ? `All regions · ${mb(bytes)}`
-    : names.length <= 3 ? `${names.join(", ")} · ${mb(bytes)}`
-    : `${names.length} regions · ${mb(bytes)}`;
+    (names.length === regions.length ? "All regions"
+    : names.length <= 3 ? names.join(", ")
+    : `${names.length} regions`) + size;
 }
 
 async function applyRegions(regions) {
@@ -157,6 +167,12 @@ async function applyRegions(regions) {
 }
 
 $("regions-defaults").addEventListener("click", () => applyRegions(defaultRegions()));
+$("regions-filter").addEventListener("input", (e) => {
+  const want = e.target.value.trim().toUpperCase();
+  $("regions-list").querySelectorAll("li").forEach((li) => {
+    li.hidden = want !== "" && !li.querySelector("input").value.toUpperCase().includes(want);
+  });
+});
 $("regions-all").addEventListener("click", () => applyRegions(allRegions().map((r) => r.name)));
 // Close the picker on a click outside it or Escape.
 document.addEventListener("click", (e) => {

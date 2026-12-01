@@ -124,7 +124,8 @@ pre {
 .keys li { display: flex; align-items: center; gap: 8px; padding: 4px 0; font-size: 13px; }
 .keys li code { color: var(--text-secondary); }
 .keys form { display: flex; flex-wrap: wrap; gap: 8px; }
-input {
+/* Text fields only: checkboxes keep their native size. */
+input:not([type="checkbox"]):not([type="radio"]) {
   font: inherit; font-size: 13px; padding: 6px 10px; min-width: 0; flex: 1 1 200px;
   color: var(--text-primary); background: var(--bg);
   border: 1px solid var(--border); border-radius: 8px;
@@ -232,13 +233,20 @@ h2 .range-tag::before { content: "· "; }
   background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px;
   box-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
 }
+/* On narrow screens the picker wraps to the left edge, so open rightwards. */
+@media (max-width: 700px) { .regions-panel { left: 0; right: auto; } }
 .regions-panel .note { margin-top: 0; }
-.regions-actions { display: flex; gap: 6px; margin-bottom: 8px; }
+.regions-actions { display: flex; gap: 6px; margin-bottom: 8px; align-items: center; }
+.regions-actions input[type="search"] { flex: 1 1 auto; padding: 3px 8px; font-size: 12px; }
 .regions-actions button { font-size: 12px; padding: 3px 9px; }
-.regions-list { list-style: none; margin: 0 -4px; padding: 0; max-height: min(360px, 60vh); overflow-y: auto; }
-.regions-list label { display: flex; align-items: center; gap: 8px; padding: 4px; border-radius: 6px; font-size: 14px; cursor: pointer; }
+.regions-list {
+  list-style: none; margin: 0 -4px; padding: 0; max-height: min(360px, 60vh); overflow-y: auto;
+  display: grid; grid-template-columns: 1fr 1fr; column-gap: 4px;
+}
+.regions-list label { display: flex; align-items: center; gap: 6px; padding: 4px; border-radius: 6px; font-size: 14px; cursor: pointer; min-width: 0; }
+.regions-list input { flex: none; margin: 0; }
 .regions-list label:hover { background: var(--bg); }
-.regions-list .size { margin-left: auto; color: var(--text-secondary); font-size: 12px; font-variant-numeric: tabular-nums; }
+.regions-list .size { margin-left: auto; color: var(--text-secondary); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 .query-layout { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 16px; align-items: start; }
 @media (max-width: 760px) { .query-layout { grid-template-columns: minmax(0, 1fr); } }

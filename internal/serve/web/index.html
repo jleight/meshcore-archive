@@ -17,8 +17,9 @@
       <details class="regions" id="regions">
         <summary><span class="regions-label" id="regions-label">Regions</span></summary>
         <div class="regions-panel">
-          <p class="note">The dashboard and channels only fetch these regions' data. Query and DuckDB see every region.</p>
+          <p class="note">The dashboard and channels show only these regions. Query and DuckDB see every region.</p>
           <div class="regions-actions">
+            <input type="search" id="regions-filter" placeholder="Filter" aria-label="Filter regions" spellcheck="false" autocomplete="off">
             <button type="button" id="regions-defaults">Defaults</button>
             <button type="button" id="regions-all">All</button>
           </div>
