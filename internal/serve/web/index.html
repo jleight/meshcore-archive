@@ -31,36 +31,58 @@
   <main>
     <div data-page="dashboard">
       <section class="tiles" aria-label="Totals">
-        <div class="tile"><span class="label">Receptions</span><span class="value" id="t-rx">–</span><span class="hint">observer × packet</span></div>
-        <div class="tile"><span class="label">Unique packets</span><span class="value" id="t-pk">–</span><span class="hint">distinct hashes</span></div>
-        <div class="tile"><span class="label">Observers</span><span class="value" id="t-obs">–</span><span class="hint">heard at least once</span></div>
-        <div class="tile"><span class="label">Duplicates dropped</span><span class="value" id="t-dup">–</span><span class="hint">re-published copies</span></div>
+        <div class="tile">
+          <div class="tile-head"><span class="label" title="Receptions: observer × packet"><span class="name">Receptions</span><span class="hint">observer × packet</span></span><span class="range-tag"></span></div>
+          <span class="value" id="t-rx">–</span>
+          <div class="spark" id="s-rx"></div>
+        </div>
+        <div class="tile">
+          <div class="tile-head"><span class="label" title="Unique packets: distinct hashes"><span class="name">Unique packets</span><span class="hint">distinct hashes</span></span><span class="range-tag"></span></div>
+          <span class="value" id="t-pk">–</span>
+          <div class="spark" id="s-pk"></div>
+        </div>
+        <div class="tile">
+          <div class="tile-head"><span class="label" title="Observers: heard at least once"><span class="name">Observers</span><span class="hint">heard at least once</span></span><span class="range-tag"></span></div>
+          <span class="value" id="t-obs">–</span>
+          <div class="spark" id="s-obs"></div>
+        </div>
+        <div class="tile">
+          <div class="tile-head"><span class="label" title="Duplicates: re-published copies"><span class="name">Duplicates</span><span class="hint">re-published copies</span></span><span class="range-tag"></span></div>
+          <span class="value" id="t-dup">–</span>
+          <div class="spark" id="s-dup"></div>
+        </div>
       </section>
 
       <section class="card">
-        <h2>Receptions over time</h2>
-        <p class="note">Each packet counts once per observer that heard it.</p>
+        <div class="card-head">
+          <h2>Receptions over time <span class="range-tag"></span></h2>
+          <div class="legend" aria-label="Legend">
+            <span><span class="swatch" style="--swatch: var(--series-1)"></span>Receptions</span>
+            <span><span class="swatch dashed" style="--swatch: var(--series-2)"></span>Unique packets</span>
+          </div>
+        </div>
+        <p class="note">Receptions count each packet once per observer that heard it; unique packets count it once.</p>
         <div class="chart" id="c-time"></div>
       </section>
 
       <div class="grid">
         <section class="card">
-          <h2>Receptions by observer</h2>
+          <h2>Receptions by observer <span class="range-tag"></span></h2>
           <p class="note">Top 15 in range.</p>
           <div class="chart" id="c-obs"></div>
         </section>
         <section class="card">
-          <h2>Packet types</h2>
+          <h2>Packet types <span class="range-tag"></span></h2>
           <p class="note">Unique packets, by MeshCore payload type.</p>
           <div class="chart" id="c-type"></div>
         </section>
         <section class="card">
-          <h2>Observers per packet</h2>
-          <p class="note">How many observers heard each unique packet.</p>
+          <h2>Observers per packet <span class="range-tag"></span></h2>
+          <p class="note">Unique packets by how many observers heard them.</p>
           <div class="chart" id="c-reach"></div>
         </section>
         <section class="card">
-          <h2>Re-published copies</h2>
+          <h2>Re-published copies <span class="range-tag"></span></h2>
           <p class="note">Copies of the same reception an observer sent and the archive merged. Healthy observers send one.</p>
           <div class="chart" id="c-dup"></div>
         </section>

@@ -7,6 +7,7 @@
   --text-primary: #191919;
   --text-secondary: #666666;
   --series-1: #257de0;
+  --series-2: #f47230;
   --accent: #1b64be;
   --error: #c62828;
   --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
@@ -21,6 +22,7 @@
     --text-primary: #efefef;
     --text-secondary: #9c9c9c;
     --series-1: #338ced;
+    --series-2: #e76624;
     --accent: #6aabf1;
     --error: #eb6263;
   }
@@ -34,6 +36,7 @@
   --text-primary: #efefef;
   --text-secondary: #9c9c9c;
   --series-1: #338ced;
+  --series-2: #e76624;
   --accent: #6aabf1;
   --error: #eb6263;
 }
@@ -73,9 +76,9 @@ button:disabled { opacity: 0.5; cursor: default; }
 button.primary { background: var(--series-1); border-color: var(--series-1); color: #fff; }
 kbd { font-size: 11px; opacity: 0.8; margin-left: 4px; }
 
-.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-bottom: 12px; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 12px; }
 .tile, .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px; }
-.tile { padding: 14px 16px; display: flex; flex-direction: column; }
+.tile { padding: 14px 16px; display: flex; flex-direction: column; overflow: hidden; }
 .tile .label { font-size: 13px; color: var(--text-secondary); }
 .tile .value { font-size: 28px; font-weight: 600; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
 .tile .hint { font-size: 12px; color: var(--text-secondary); }
@@ -182,3 +185,35 @@ nav a[aria-current="page"] { color: var(--text-primary); border-bottom-color: va
 .thread .sender { font-weight: 600; font-size: 14px; }
 .thread time, .thread .reach { color: var(--text-secondary); font-variant-numeric: tabular-nums; }
 .thread .text { white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 1px; }
+
+.tile-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.range-tag { font-size: 12px; font-weight: 400; color: var(--text-secondary); }
+h2 .range-tag::before { content: "· "; }
+.tile .range-tag:empty, h2 .range-tag:empty { display: none; }
+/* The tile's description sits on the title line, quieter than the title. */
+.tile .hint { font-size: 12px; opacity: 0.75; }
+.tile .hint::before { content: "· "; }
+/* One line, so every tile's value lines up; the full text is in the title.
+   The description gives way first, then the name. */
+.tile { container-type: inline-size; }
+.tile-head .label { display: flex; gap: 4px; min-width: 0; white-space: nowrap; }
+.tile-head .label > span { overflow: hidden; text-overflow: ellipsis; }
+.tile-head .name { flex: none; max-width: 100%; }
+.tile-head .hint { flex: 0 1 auto; min-width: 0; }
+.tile-head .range-tag { flex: none; }
+@container (max-width: 240px) { .tile-head .hint { display: none; } }
+.tile .range-tag.pointed { color: var(--text-primary); }
+/* Edge to edge along the tile's bottom: out through its padding. */
+.spark { height: 48px; margin: auto -16px -14px; padding-top: 10px; box-sizing: content-box; }
+.spark svg { display: block; width: 100%; height: 48px; }
+
+.card-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 16px; }
+
+.legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12px; color: var(--text-secondary); }
+.legend > span { display: inline-flex; align-items: center; gap: 6px; }
+.swatch { width: 14px; height: 0; border-top: 2px solid var(--swatch); }
+.swatch.dashed { border-top-style: dashed; }
+
+/* Plot draws tooltips on white with the axis text color; use the theme's. */
+.chart svg [aria-label="tip"] path, .spark svg [aria-label="tip"] path { fill: var(--surface-1); stroke: var(--border); }
+.chart svg [aria-label="tip"] text, .spark svg [aria-label="tip"] text { fill: var(--text-primary); }
