@@ -2,7 +2,7 @@
 // router (#/dashboard, #/channels/<name>, #/query, #/duckdb) that shows one
 // page at a time, so switching pages never reloads the archive.
 
-import { $, range, ready } from "./db.js";
+import { $, allRegions, defaultRegions, range, ready, setRegions } from "./db.js";
 import * as dashboard from "./dashboard.js";
 import * as channels from "./channels.js";
 import * as query from "./query.js";
@@ -50,7 +50,7 @@ function render() {
     if (a.dataset.nav === name) a.setAttribute("aria-current", "page");
     else a.removeAttribute("aria-current");
   });
-  $("range").hidden = !page.ranged;
+  $("filters").hidden = !page.ranged;
   document.title = `${page.title} · MeshCore Archive`;
   if (loaded || !page.data) page.module.show(params);
 }
@@ -81,9 +81,10 @@ function start() {
       }
       const first = manifest.files[0].date;
       const last = manifest.files[manifest.files.length - 1].date;
-      const mb = manifest.files.reduce((n, f) => n + f.bytes, 0) / 1e6;
+      const total = manifest.files.reduce((n, f) => n + f.bytes, 0);
       $("coverage").textContent =
-        `${first === last ? first : `${first} to ${last}`} · ${manifest.files.length} files · ${mb.toFixed(1)} MB`;
+        `${first === last ? first : `${first} to ${last}`} · ${manifest.files.length} files · ${mb(total)}`;
+      renderRegions();
       loaded = true;
       render();
     },
@@ -94,5 +95,75 @@ function start() {
     },
   );
 }
+
+// --- Region picker ----------------------------------------------------------
+
+const mb = (bytes) => `${(bytes / 1e6).toFixed(bytes < 1e7 ? 1 : 0)} MB`;
+let regionTimer;
+
+function renderRegions() {
+  const regions = allRegions();
+  const picked = new Set(range.regions);
+  const list = $("regions-list");
+  list.replaceChildren();
+  for (const r of regions) {
+    const li = document.createElement("li");
+    const label = document.createElement("label");
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    box.value = r.name;
+    box.checked = picked.has(r.name);
+    box.addEventListener("change", () => {
+      // Never leave nothing selected: the views need at least one file.
+      if (!list.querySelector("input:checked")) box.checked = true;
+      clearTimeout(regionTimer);
+      regionTimer = setTimeout(() => applyRegions([...list.querySelectorAll("input:checked")].map((b) => b.value)), 350);
+    });
+    const name = document.createElement("span");
+    name.textContent = r.name;
+    const size = document.createElement("span");
+    size.className = "size";
+    size.textContent = mb(r.bytes);
+    label.append(box, name, size);
+    li.append(label);
+    list.append(li);
+  }
+  syncRegions();
+}
+
+// Updates the checkboxes and the summary to the current pick, without
+// rebuilding the list (which would lose its scroll position).
+function syncRegions() {
+  const regions = allRegions();
+  const picked = new Set(range.regions);
+  $("regions-list").querySelectorAll("input").forEach((b) => (b.checked = picked.has(b.value)));
+  const bytes = regions.filter((r) => picked.has(r.name)).reduce((n, r) => n + r.bytes, 0);
+  const names = range.regions;
+  $("regions-label").textContent =
+    names.length === regions.length ? `All regions · ${mb(bytes)}`
+    : names.length <= 3 ? `${names.join(", ")} · ${mb(bytes)}`
+    : `${names.length} regions · ${mb(bytes)}`;
+}
+
+async function applyRegions(regions) {
+  try {
+    await setRegions(regions);
+  } catch (err) {
+    console.error(err);
+    return;
+  }
+  syncRegions();
+  render();
+}
+
+$("regions-defaults").addEventListener("click", () => applyRegions(defaultRegions()));
+$("regions-all").addEventListener("click", () => applyRegions(allRegions().map((r) => r.name)));
+// Close the picker on a click outside it or Escape.
+document.addEventListener("click", (e) => {
+  if (!$("regions").contains(e.target)) $("regions").open = false;
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") $("regions").open = false;
+});
 
 start();

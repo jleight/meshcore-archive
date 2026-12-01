@@ -126,11 +126,14 @@ observers' own values.
 
 ## Raw files
 
-- `{{.URL}}/v1/manifest.json`: every Parquet file with its URL, date and size.
-- `{{.URL}}/v1/messages/date=YYYY-MM-DD/day.parquet`: one file per finished
-  day. The current day is in hourly files, `HH.parquet`, which are replaced by
-  `day.parquet` after midnight UTC, so re-fetch the manifest rather than caching
-  file lists.
+- `{{.URL}}/v1/manifest.json`: every Parquet file with its URL, date, region
+  and size.
+- `{{.URL}}/v1/messages/date=YYYY-MM-DD/region=XXX/day.parquet`: one file per
+  region per finished day. The current day is in hourly files, `HH.parquet`,
+  which are replaced by `day.parquet` after midnight UTC, so re-fetch the
+  manifest rather than caching file lists.
+- To read only some regions, filter the manifest's files by `region` before
+  setting `meshcore_files`: DuckDB then never fetches the others.
 
 ## setup.sql, for reference
 

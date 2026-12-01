@@ -217,3 +217,25 @@ h2 .range-tag::before { content: "· "; }
 /* Plot draws tooltips on white with the axis text color; use the theme's. */
 .chart svg [aria-label="tip"] path, .spark svg [aria-label="tip"] path { fill: var(--surface-1); stroke: var(--border); }
 .chart svg [aria-label="tip"] text, .spark svg [aria-label="tip"] text { fill: var(--text-primary); }
+
+.filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.regions { position: relative; }
+.regions summary {
+  list-style: none; cursor: pointer; font-size: 14px; padding: 6px 12px;
+  background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px;
+}
+.regions summary::-webkit-details-marker { display: none; }
+.regions summary::after { content: " ▾"; color: var(--text-secondary); }
+.regions-panel {
+  position: absolute; right: 0; top: calc(100% + 6px); z-index: 10;
+  width: min(300px, calc(100vw - 32px)); padding: 12px;
+  background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
+}
+.regions-panel .note { margin-top: 0; }
+.regions-actions { display: flex; gap: 6px; margin-bottom: 8px; }
+.regions-actions button { font-size: 12px; padding: 3px 9px; }
+.regions-list { list-style: none; margin: 0 -4px; padding: 0; max-height: min(360px, 60vh); overflow-y: auto; }
+.regions-list label { display: flex; align-items: center; gap: 8px; padding: 4px; border-radius: 6px; font-size: 14px; cursor: pointer; }
+.regions-list label:hover { background: var(--bg); }
+.regions-list .size { margin-left: auto; color: var(--text-secondary); font-size: 12px; font-variant-numeric: tabular-nums; }

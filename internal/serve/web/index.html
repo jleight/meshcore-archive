@@ -13,11 +13,24 @@
       <h1>MeshCore Archive</h1>
       <p class="sub" id="coverage">Loading…</p>
     </div>
-    <div class="range" id="range" role="group" aria-label="Time range">
-      <button type="button" data-days="1">24h</button>
-      <button type="button" data-days="7" aria-pressed="true">7d</button>
-      <button type="button" data-days="30">30d</button>
-      <button type="button" data-days="0">All</button>
+    <div class="filters" id="filters">
+      <details class="regions" id="regions">
+        <summary><span class="regions-label" id="regions-label">Regions</span></summary>
+        <div class="regions-panel">
+          <p class="note">The dashboard and channels only fetch these regions' data. Query and DuckDB see every region.</p>
+          <div class="regions-actions">
+            <button type="button" id="regions-defaults">Defaults</button>
+            <button type="button" id="regions-all">All</button>
+          </div>
+          <ul class="regions-list" id="regions-list"></ul>
+        </div>
+      </details>
+      <div class="range" id="range" role="group" aria-label="Time range">
+        <button type="button" data-days="1">24h</button>
+        <button type="button" data-days="7" aria-pressed="true">7d</button>
+        <button type="button" data-days="30">30d</button>
+        <button type="button" data-days="0">All</button>
+      </div>
     </div>
     <nav aria-label="Pages">
       <a href="#/dashboard" data-nav="dashboard">Dashboard</a>

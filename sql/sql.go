@@ -33,7 +33,7 @@ SET VARIABLE meshcore_files = (
     FROM glob(%[2]s)
 );
 
-%[3]s`, dir, quote(strings.TrimRight(dir, "/")+"/messages/*/*.parquet"), Views(a))
+%[3]s`, dir, quote(strings.TrimRight(dir, "/")+"/messages/date=*/region=*/*.parquet"), Views(a))
 }
 
 // configSQL defines what views.sql takes from the configuration.

@@ -32,6 +32,11 @@ type Archive struct {
 	// segment) whose observers keep a different local time.
 	RegionTimeZones map[string]string `yaml:"regionTimeZones"`
 
+	// DefaultRegions are the regions (topic segments, e.g. BUF) the web
+	// dashboard and channels pages show until a viewer picks their own. Empty
+	// means all of them. The Query page and DuckDB always see every region.
+	DefaultRegions []string `yaml:"defaultRegions"`
+
 	// Channels to name in the channels view. Public is always included.
 	Channels []Channel `yaml:"channels"`
 

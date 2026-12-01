@@ -1,13 +1,18 @@
 package serve
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jleight/meshcore-archive/internal/config"
 )
 
 const base = "https://archive.example.com"
@@ -140,5 +145,52 @@ func TestLoginNeverLeavesTheSite(t *testing.T) {
 		if got := w.Header().Get("Location"); got != base+"/" {
 			t.Errorf("next %q: redirected to %q", next, got)
 		}
+	}
+}
+
+func TestManifestRegions(t *testing.T) {
+	dir := t.TempDir()
+	for _, p := range []string{
+		"messages/date=2026-11-30/region=BUF/day.parquet",
+		"messages/date=2026-11-30/region=YYZ/day.parquet",
+		"messages/date=2026-12-01/region=BUF/14.parquet",
+		"messages/date=2026-11-30/day.done",                     // marker: not data
+		"messages/date=2026-11-29/day.parquet",                  // old layout: ignored
+		"messages/date=2026-12-01/.15.tmp/region=BUF/x.parquet", // being written
+	} {
+		full := filepath.Join(dir, p)
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h, err := Handler(Options{Dir: dir, PublicURL: base, Users: map[string]string{"u": "p"},
+		Archive: &config.Archive{TimeZone: "UTC", DefaultRegions: []string{"BUF"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := httptest.NewRequest("GET", "/v1/manifest.json", nil)
+	r.SetBasicAuth("u", "p")
+	w := do(h, r)
+	var m manifest
+	if err := json.Unmarshal(w.Body.Bytes(), &m); err != nil {
+		t.Fatal(err, w.Body.String())
+	}
+	var got []string
+	for _, f := range m.Files {
+		got = append(got, f.Date+" "+f.Region+" "+f.Path)
+	}
+	want := []string{
+		"2026-11-30 BUF messages/date=2026-11-30/region=BUF/day.parquet",
+		"2026-11-30 YYZ messages/date=2026-11-30/region=YYZ/day.parquet",
+		"2026-12-01 BUF messages/date=2026-12-01/region=BUF/14.parquet",
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("files:\n%s", strings.Join(got, "\n"))
+	}
+	if len(m.DefaultRegions) != 1 || m.DefaultRegions[0] != "BUF" {
+		t.Errorf("defaultRegions: %v", m.DefaultRegions)
 	}
 }

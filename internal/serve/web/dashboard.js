@@ -30,7 +30,7 @@ export function init() {}
 
 // Draws the page unless it already shows this range at this width.
 export function show() {
-  const key = `${range.days}/${$("c-time").clientWidth}`;
+  const key = `${range.key()}/${$("c-time").clientWidth}`;
   if (key === shown) return;
   shown = key;
   return refresh();

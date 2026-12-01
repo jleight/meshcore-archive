@@ -1,4 +1,15 @@
 // DuckDB-Wasm over the archive, shared by every page, plus small helpers.
+//
+// The views are defined twice. In the main schema they read every file, for
+// the Query page. In the dash schema they read only the selected regions'
+// files, for the dashboard and channels pages, so those fetch nothing from
+// regions nobody is looking at. Each set has its own connection. A view reads
+// its file-list variable on every query, so changing regions only resets the
+// variable.
+//
+// Defining a view makes DuckDB check every file it reads (a HEAD request
+// each), so the every-region views are only defined the first time the Query
+// page needs them: the dashboard never waits on files it won't read.
 
 import * as duckdb from "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.32.0/+esm";
 
@@ -20,7 +31,11 @@ export function splitSQL(text) {
     .filter((s) => s.replace(/--.*$/gm, "").trim());
 }
 
-let conn;
+let conn; // main schema: every region
+let dashConn; // dash schema: the selected regions
+let manifest;
+let viewsSQL;
+let allReady = null; // defines the every-region views, once
 
 // Resolves to the manifest once the views are defined. With no files yet,
 // there are no views either, and manifest.files is empty.
@@ -42,15 +57,31 @@ async function connect() {
   });
   conn = await db.connect();
 
-  const [manifest, views] = await Promise.all([
+  let views;
+  [manifest, views] = await Promise.all([
     fetch(url("v1/manifest.json"), { cache: "no-store" }).then(ok).then((r) => r.json()),
     fetch(url("views.sql"), { cache: "no-store" }).then(ok).then((r) => r.text()),
   ]);
   if (!manifest.files.length) return manifest;
 
-  const urls = manifest.files.map((f) => url("v1/" + f.path));
-  await conn.query(`SET VARIABLE meshcore_files = [${urls.map(sqlString).join(", ")}]`);
-  for (const stmt of splitSQL(views)) await conn.query(stmt);
+  viewsSQL = views;
+
+  // Register every file by its path in the archive. DuckDB-Wasm then knows
+  // the files exist, rather than checking each URL with a HEAD request every
+  // time a view over it is defined or queried. The paths keep date= and
+  // region=, so hive partitioning still reads both from them.
+  await Promise.all(
+    manifest.files.map((f) => db.registerFileURL(f.path, url("v1/" + f.path), duckdb.DuckDBDataProtocol.HTTP, false)),
+  );
+  // Keep Parquet footers between queries instead of re-reading them.
+  await conn.query("SET parquet_metadata_cache = true");
+
+  dashConn = await db.connect();
+  await dashConn.query("CREATE SCHEMA IF NOT EXISTS dash");
+  await dashConn.query("USE dash");
+  await setRegions(initialRegions());
+  const dashViews = views.replaceAll("getvariable('meshcore_files')", "getvariable('meshcore_dash_files')");
+  for (const stmt of splitSQL(dashViews)) await dashConn.query(stmt);
   return manifest;
 }
 
@@ -59,19 +90,89 @@ function ok(r) {
   return r;
 }
 
-// Runs one statement and returns the Arrow table.
+// Runs one statement over the selected regions and returns the Arrow table.
 export async function query(sql) {
   await ready;
-  return conn.query(sql);
+  return dashConn.query(sql);
 }
 
-// Runs one statement and returns its rows as plain objects.
+// Runs one statement over the selected regions and returns its rows as plain
+// objects.
 export async function rows(sql) {
   return (await query(sql)).toArray().map((r) => r.toJSON());
 }
 
-// The time range the dashboard and channels pages show. 0 means everything.
-export const range = { days: 7 };
+// Runs one statement over every region.
+export async function queryAll(sql) {
+  await ready;
+  allReady ??= defineAllViews().catch((err) => {
+    allReady = null; // try again next time
+    throw err;
+  });
+  await allReady;
+  return conn.query(sql);
+}
+
+async function defineAllViews() {
+  const paths = manifest.files.map((f) => f.path);
+  await conn.query(`SET VARIABLE meshcore_files = [${paths.map(sqlString).join(", ")}]`);
+  for (const stmt of splitSQL(viewsSQL)) await conn.query(stmt);
+}
+
+// --- Regions ----------------------------------------------------------------
+
+const REGION_STORE = "meshcore-regions";
+
+// Every region with data, biggest first, with its total size.
+export function allRegions() {
+  const bytes = new Map();
+  for (const f of manifest?.files ?? []) bytes.set(f.region, (bytes.get(f.region) ?? 0) + f.bytes);
+  return [...bytes].sort((a, b) => b[1] - a[1]).map(([name, size]) => ({ name, bytes: size }));
+}
+
+// The server's default regions that have data, or every region if none do.
+export function defaultRegions() {
+  const have = new Set(allRegions().map((r) => r.name));
+  const defaults = (manifest?.defaultRegions ?? []).filter((r) => have.has(r));
+  return defaults.length ? defaults : [...have];
+}
+
+// This viewer's last pick, if any of it still has data, else the defaults.
+function initialRegions() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(REGION_STORE));
+    const have = new Set(allRegions().map((r) => r.name));
+    const picked = Array.isArray(saved) ? saved.filter((r) => have.has(r)) : [];
+    if (picked.length) return picked;
+  } catch {
+    // no storage, or nothing saved
+  }
+  return defaultRegions();
+}
+
+// Points the dash views at the given regions' files and remembers the pick.
+export async function setRegions(regions) {
+  const keep = new Set(regions);
+  const paths = manifest.files.filter((f) => keep.has(f.region)).map((f) => f.path);
+  if (!paths.length) throw new Error("Pick at least one region.");
+  await dashConn.query(`SET VARIABLE meshcore_dash_files = [${paths.map(sqlString).join(", ")}]`);
+  range.regions = [...keep].sort();
+  try {
+    localStorage.setItem(REGION_STORE, JSON.stringify(range.regions));
+  } catch {
+    // the pick just won't survive a reload
+  }
+}
+
+// What the dashboard and channels pages show: the last `days` days (0 means
+// everything) from `regions`. key() changes whenever either does.
+export const range = {
+  days: 7,
+  regions: [],
+  key() {
+    return `${this.days}|${this.regions.join(",")}`;
+  },
+};
 
 export function rangeFilter() {
   if (!range.days) return "true";

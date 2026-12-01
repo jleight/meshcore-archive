@@ -21,7 +21,11 @@ const utf8 = new TextDecoder("utf-8", { fatal: true });
 
 let known = null; // every channel with a key, by name, in list order
 let counts = null; // { key, byHash: Map of hash to { n, last } }
+// The thread on screen, or being drawn, and the promise for drawing it. A
+// second show() for the same thread waits on that promise instead of either
+// drawing it twice or assuming it's already drawn.
 let threadKey = "";
+let threadDrawn = null;
 let runs = 0;
 
 export function init() {
@@ -42,7 +46,7 @@ export async function show(params) {
       known = await loadKnown();
       threadKey = "";
     }
-    const key = String(range.days);
+    const key = range.key();
     if (counts?.key !== key) {
       status.textContent = "Counting messages…";
       counts = { key, byHash: await loadCounts() };
@@ -68,8 +72,9 @@ export async function show(params) {
     const tk = `${channel.name}/${key}`;
     if (tk !== threadKey) {
       threadKey = tk;
-      await renderThread(channel, run);
+      threadDrawn = renderThread(channel, tk);
     }
+    await threadDrawn;
   } catch (err) {
     if (run !== runs) return;
     console.error(err);
@@ -249,7 +254,9 @@ function renderList(selected) {
 
 // --- Thread -----------------------------------------------------------------
 
-async function renderThread(channel, run) {
+// Draws a channel's thread, unless another thread is picked meanwhile.
+async function renderThread(channel, tk) {
+  const stale = () => threadKey !== tk;
   $("ch-title").textContent = channel.name;
   $("ch-meta").textContent = "Decrypting…";
   const data = await rows(`
@@ -262,13 +269,14 @@ async function renderThread(channel, run) {
     GROUP BY packet_hash, payload_hex
     ORDER BY heard DESC
     LIMIT ${MESSAGE_LIMIT + 1}`);
+  if (stale()) return;
   const more = data.length > MESSAGE_LIMIT;
 
   const messages = [];
   for (const d of data.slice(0, MESSAGE_LIMIT)) {
     const m = await decrypt(channel, fromHex(d.payload_hex));
     if (m) messages.push({ ...m, heard: new Date(d.heard), observers: d.observers, hops: d.hops });
-    if (run !== runs) return; // another channel or range was picked
+    if (stale()) return; // another channel or range was picked
   }
   messages.reverse(); // oldest first, like a chat
 

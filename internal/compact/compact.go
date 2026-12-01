@@ -1,8 +1,17 @@
 // Package compact turns raw segments into deduplicated Parquet: one file per
-// hour, rolled up into one file per day once the day is over.
+// region per hour, rolled up into one file per region per day once the day is
+// over.
 //
-// Every run works out what is pending from what is on disk, so it catches up
-// after missed runs and is safe to re-run after a failure.
+//	messages/date=2026-11-30/region=BUF/14.parquet   an hour, until rollup
+//	messages/date=2026-11-30/region=BUF/day.parquet  the day, after rollup
+//	messages/date=2026-11-30/14.done                 hour 14 is compacted
+//	messages/date=2026-11-30/day.done                the day is rolled up
+//
+// An hour writes a file for each region it has data for, so the markers, not
+// the Parquet files, record what is done. Every run works out what is pending
+// from them, so it catches up after missed runs and is safe to re-run after a
+// failure. Deleting messages/ (or a day under it) redoes it from the raw
+// segments still on disk.
 package compact
 
 import (
@@ -80,7 +89,7 @@ func Run(ctx context.Context, o Options) error {
 		}
 	}
 
-	days, err := hourlyDays(o.messagesDir())
+	days, err := compactedDays(o.messagesDir())
 	if err != nil {
 		return errors.Join(append(errs, err)...)
 	}
@@ -111,36 +120,37 @@ func (o Options) dayDir(d time.Time) string {
 	return filepath.Join(o.messagesDir(), "date="+d.Format(dayLayout))
 }
 
-func (o Options) hourFile(h time.Time) string {
-	return filepath.Join(o.dayDir(h), h.Format("15")+".parquet")
+// hourDone and dayDone mark an hour as compacted and a day as rolled up.
+func (o Options) hourDone(h time.Time) string {
+	return filepath.Join(o.dayDir(h), h.Format("15")+".done")
 }
 
-func (o Options) dayFile(d time.Time) string {
-	return filepath.Join(o.dayDir(d), "day.parquet")
+func (o Options) dayDone(d time.Time) string {
+	return filepath.Join(o.dayDir(d), "day.done")
 }
 
 func (o Options) hourPending(h time.Time) (bool, string) {
 	switch {
 	case o.Now.Before(h.Add(time.Hour + o.Grace)):
 		return false, "" // still being written
-	case exists(o.dayFile(h)):
+	case exists(o.dayDone(h)):
 		// Never add an hour to a day that is already rolled up: the
-		// rollup would count it twice. Backfills delete day.parquet first.
+		// rollup would count it twice. Backfills delete the day first.
 		return false, "day already rolled up"
-	case exists(o.hourFile(h)):
+	case exists(o.hourDone(h)):
 		return false, ""
 	}
 	return true, ""
 }
 
-// dayPending is true once a day is over and every raw hour in it has been
-// compacted.
+// dayPending is true once a day is over, not yet rolled up, and every raw
+// hour in it has been compacted.
 func (o Options) dayPending(d time.Time, rawHours []time.Time) bool {
-	if o.Now.Before(d.AddDate(0, 0, 1).Add(time.Hour + o.Grace)) {
+	if o.Now.Before(d.AddDate(0, 0, 1).Add(time.Hour+o.Grace)) || exists(o.dayDone(d)) {
 		return false
 	}
 	for _, h := range rawHours {
-		if sameDay(h, d) && !exists(o.hourFile(h)) && !exists(o.dayFile(d)) {
+		if sameDay(h, d) && !exists(o.hourDone(h)) {
 			return false
 		}
 	}
@@ -163,7 +173,6 @@ func (o Options) compactHour(ctx context.Context, h time.Time) error {
 		return nil
 	}
 
-	out := o.hourFile(h)
 	sql, err := render(hourSQL, map[string]string{
 		"files":      sqlList(files),
 		"hour_start": sqlString(h.Format(time.RFC3339)),
@@ -175,38 +184,101 @@ func (o Options) compactHour(ctx context.Context, h time.Time) error {
 	}
 
 	start := time.Now()
-	if err := o.writeParquet(ctx, sql, out); err != nil {
-		return err
-	}
-	logger.Info("compacted hour", "hour", h.Format(hourLayout), "segments", len(files), "out", out, "took", time.Since(start).Round(time.Millisecond).String())
-	return nil
-}
-
-func (o Options) compactDay(ctx context.Context, d time.Time) error {
-	hourly, err := filepath.Glob(filepath.Join(o.dayDir(d), "[0-2][0-9].parquet"))
-	if err != nil || len(hourly) == 0 {
-		return err
-	}
-	inputs := hourly
-	if exists(o.dayFile(d)) {
-		inputs = append([]string{o.dayFile(d)}, hourly...)
-	}
-
-	sql, err := render(daySQL, map[string]string{"files": sqlList(inputs)})
+	regions, err := o.writeHour(ctx, sql, h)
 	if err != nil {
 		return err
 	}
-	if err := o.writeParquet(ctx, sql, o.dayFile(d)); err != nil {
+	if err := os.WriteFile(o.hourDone(h), nil, 0o644); err != nil {
 		return err
 	}
+	logger.Info("compacted hour", "hour", h.Format(hourLayout), "segments", len(files), "regions", regions, "took", time.Since(start).Round(time.Millisecond).String())
+	return nil
+}
 
-	// The rollup is in place, so the hourly files are now duplicates.
-	for _, f := range hourly {
-		if err := os.Remove(f); err != nil {
-			return err
+// writeHour runs the hour's SQL into a temporary directory, which DuckDB
+// splits into region=<region>/ directories, then moves each region's file to
+// region=<region>/HH.parquet. A rerun after a failure overwrites the same
+// files, so a half-finished hour is harmless; it only counts as done once
+// its marker is written.
+func (o Options) writeHour(ctx context.Context, sql string, h time.Time) (int, error) {
+	tmp := filepath.Join(o.dayDir(h), "."+h.Format("15")+".tmp")
+	if err := os.RemoveAll(tmp); err != nil {
+		return 0, err
+	}
+	if err := os.MkdirAll(o.dayDir(h), 0o755); err != nil {
+		return 0, err
+	}
+	defer os.RemoveAll(tmp)
+
+	if err := o.duckdb(ctx, o.settings()+strings.ReplaceAll(sql, "{{out}}", sqlString(tmp))); err != nil {
+		return 0, err
+	}
+
+	dirs, err := filepath.Glob(filepath.Join(tmp, "region=*"))
+	if err != nil {
+		return 0, err
+	}
+	for _, dir := range dirs {
+		written, err := filepath.Glob(filepath.Join(dir, "*.parquet"))
+		if err != nil {
+			return 0, err
+		}
+		if len(written) != 1 {
+			return 0, fmt.Errorf("%s: want one Parquet file, DuckDB wrote %d", dir, len(written))
+		}
+		dest := filepath.Join(o.dayDir(h), filepath.Base(dir))
+		if err := os.MkdirAll(dest, 0o755); err != nil {
+			return 0, err
+		}
+		if err := os.Rename(written[0], filepath.Join(dest, h.Format("15")+".parquet")); err != nil {
+			return 0, err
 		}
 	}
-	logger.Info("rolled up day", "day", d.Format(dayLayout), "hours", len(hourly))
+	return len(dirs), nil
+}
+
+// compactDay rolls each region's hourly files into its day.parquet, then
+// marks the day done.
+func (o Options) compactDay(ctx context.Context, d time.Time) error {
+	dirs, err := filepath.Glob(filepath.Join(o.dayDir(d), "region=*"))
+	if err != nil {
+		return err
+	}
+	for _, dir := range dirs {
+		hourly, err := filepath.Glob(filepath.Join(dir, "[0-2][0-9].parquet"))
+		if err != nil {
+			return err
+		}
+		if len(hourly) == 0 {
+			continue
+		}
+		day := filepath.Join(dir, "day.parquet")
+		// A region with both was rolled up by a run that failed before
+		// deleting its hourly files: day.parquet already holds them.
+		if !exists(day) {
+			sql, err := render(daySQL, map[string]string{"files": sqlList(hourly)})
+			if err != nil {
+				return err
+			}
+			if err := o.writeParquet(ctx, sql, day); err != nil {
+				return fmt.Errorf("%s: %w", filepath.Base(dir), err)
+			}
+		}
+		for _, f := range hourly {
+			if err := os.Remove(f); err != nil {
+				return err
+			}
+		}
+	}
+	if err := os.WriteFile(o.dayDone(d), nil, 0o644); err != nil {
+		return err
+	}
+	// The day marker covers every hour now.
+	markers, _ := filepath.Glob(filepath.Join(o.dayDir(d), "[0-2][0-9].done"))
+	for _, m := range markers {
+		_ = os.Remove(m)
+	}
+	logger.Info("rolled up day", "day", d.Format(dayLayout), "regions", len(dirs))
 	return nil
 }
 
@@ -219,6 +291,17 @@ func (o Options) writeParquet(ctx context.Context, sql, out string) error {
 	tmp := out + ".tmp"
 	_ = os.Remove(tmp)
 
+	script := o.settings() + strings.ReplaceAll(sql, "{{out}}", sqlString(tmp))
+
+	if err := o.duckdb(ctx, script); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	return os.Rename(tmp, out)
+}
+
+// settings starts every DuckDB script.
+func (o Options) settings() string {
 	settings := fmt.Sprintf("SET TimeZone = 'UTC';\nSET preserve_insertion_order = false;\nSET threads = %d;\n", max(o.Threads, 1))
 	if o.MemoryLimit != "" {
 		settings += fmt.Sprintf("SET memory_limit = %s;\n", sqlString(o.MemoryLimit))
@@ -226,13 +309,7 @@ func (o Options) writeParquet(ctx context.Context, sql, out string) error {
 	if o.TempDir != "" {
 		settings += fmt.Sprintf("SET temp_directory = %s;\n", sqlString(o.TempDir))
 	}
-	script := settings + strings.ReplaceAll(sql, "{{out}}", sqlString(tmp))
-
-	if err := o.duckdb(ctx, script); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	return os.Rename(tmp, out)
+	return settings
 }
 
 func (o Options) duckdb(ctx context.Context, script string) error {
@@ -262,7 +339,7 @@ func (o Options) pruneRaw() error {
 		if err != nil || !d.AddDate(0, 0, 1).Before(cutoff) {
 			continue
 		}
-		if !exists(o.dayFile(d)) {
+		if !exists(o.dayDone(d)) {
 			logger.Warn("raw day past retention is not rolled up, keeping it", "day", d.Format(dayLayout))
 			continue
 		}
@@ -305,15 +382,15 @@ func segments(root string, h time.Time) ([]string, error) {
 	return files, err
 }
 
-// hourlyDays lists the days that have hourly files waiting to be rolled up.
-func hourlyDays(root string) ([]time.Time, error) {
-	files, err := filepath.Glob(filepath.Join(root, "date=*", "[0-2][0-9].parquet"))
+// compactedDays lists the days with compacted hours waiting to be rolled up.
+func compactedDays(root string) ([]time.Time, error) {
+	markers, err := filepath.Glob(filepath.Join(root, "date=*", "[0-2][0-9].done"))
 	if err != nil {
 		return nil, err
 	}
 	seen := map[time.Time]bool{}
 	var days []time.Time
-	for _, f := range files {
+	for _, f := range markers {
 		d, err := time.Parse(dayLayout, strings.TrimPrefix(filepath.Base(filepath.Dir(f)), "date="))
 		if err == nil && !seen[d] {
 			seen[d] = true

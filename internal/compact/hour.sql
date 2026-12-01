@@ -1,4 +1,5 @@
--- Compacts one hour of raw segments into deduplicated Parquet.
+-- Compacts one hour of raw segments into deduplicated Parquet, one file per
+-- region (written as region=<region>/ under {{out}}).
 --
 -- The same message reaches the archive many times over:
 --
@@ -100,7 +101,9 @@ COPY (
     SELECT
         received_at,
         try_cast(j ->> 'timestamp' AS TIMESTAMPTZ) AS event_at,
-        parts[2] AS region,
+        -- Partition key: one file per region, so a client can fetch only
+        -- the regions it wants. NULL rather than '', which can't be a path.
+        nullif(parts[2], '') AS region,
         coalesce(j ->> 'origin_id', parts[3]) AS origin_id,
         j ->> 'origin' AS origin,
         parts[4] AS kind,
@@ -126,5 +129,5 @@ COPY (
     )
     WHERE received_at >= TIMESTAMPTZ {{hour_start}}
       AND received_at < TIMESTAMPTZ {{hour_end}}
-    ORDER BY kind, origin_id, received_at
-) TO {{out}} (FORMAT parquet, COMPRESSION zstd);
+    ORDER BY region, kind, origin_id, received_at
+) TO {{out}} (FORMAT parquet, COMPRESSION zstd, PARTITION_BY (region), WRITE_PARTITION_COLUMNS true);

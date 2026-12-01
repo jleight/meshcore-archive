@@ -16,6 +16,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -111,24 +112,28 @@ type server struct {
 
 // file is one entry in the manifest.
 type file struct {
-	URL   string `json:"url"`
-	Path  string `json:"path"`
-	Date  string `json:"date"`
-	Bytes int64  `json:"bytes"`
+	URL    string `json:"url"`
+	Path   string `json:"path"`
+	Date   string `json:"date"`
+	Region string `json:"region"`
+	Bytes  int64  `json:"bytes"`
 }
 
 // manifest has no generation timestamp on purpose: DuckDB issues a HEAD then a
 // GET and rejects a body whose size changed in between.
 type manifest struct {
 	Schema string `json:"schema"`
-	Files  []file `json:"files"`
+	// DefaultRegions are the regions the dashboard shows until a viewer
+	// picks their own. Empty means all of them.
+	DefaultRegions []string `json:"defaultRegions"`
+	Files          []file   `json:"files"`
 }
 
 // files lists the finished Parquet files, day rollups and the current day's
 // hourly files, and the newest modification time among them. Files being
 // written end in .tmp and are skipped.
 func (s *server) files() ([]file, time.Time, error) {
-	paths, err := filepath.Glob(filepath.Join(s.o.Dir, "messages", "date=*", "*.parquet"))
+	paths, err := filepath.Glob(filepath.Join(s.o.Dir, "messages", "date=*", "region=*", "*.parquet"))
 	if err != nil {
 		return nil, time.Time{}, err
 	}
@@ -145,11 +150,16 @@ func (s *server) files() ([]file, time.Time, error) {
 		}
 		rel, _ := filepath.Rel(s.o.Dir, p)
 		rel = filepath.ToSlash(rel)
+		region := strings.TrimPrefix(filepath.Base(filepath.Dir(p)), "region=")
+		if r, err := url.PathUnescape(region); err == nil {
+			region = r
+		}
 		files = append(files, file{
-			URL:   s.o.PublicURL + "/v1/" + rel,
-			Path:  rel,
-			Date:  strings.TrimPrefix(filepath.Base(filepath.Dir(p)), "date="),
-			Bytes: st.Size(),
+			URL:    s.o.PublicURL + "/v1/" + rel,
+			Path:   rel,
+			Date:   strings.TrimPrefix(filepath.Base(filepath.Dir(filepath.Dir(p))), "date="),
+			Region: region,
+			Bytes:  st.Size(),
 		})
 	}
 	return files, newest, nil
@@ -161,7 +171,11 @@ func (s *server) manifest(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	b, err := json.MarshalIndent(manifest{Schema: "v1", Files: files}, "", "  ")
+	defaults := s.o.Archive.DefaultRegions
+	if defaults == nil {
+		defaults = []string{}
+	}
+	b, err := json.MarshalIndent(manifest{Schema: "v1", DefaultRegions: defaults, Files: files}, "", "  ")
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return

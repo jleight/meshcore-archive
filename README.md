@@ -5,7 +5,7 @@ and compacts it into deduplicated Parquet for occasional analysis with DuckDB.
 
 ```
 broker A ──┐   record (×2 replicas)        compact (hourly CronJob)
-broker B ──┴─► raw/date=…/hour=…/*.ndjson.zst ─► v1/messages/date=…/HH.parquet ─► day.parquet
+broker B ──┴─► raw/date=…/hour=…/*.ndjson.zst ─► v1/messages/date=…/region=…/HH.parquet ─► day.parquet
 ```
 
 One binary, four subcommands: `record`, `compact`, `serve` and `sql`.
@@ -55,11 +55,26 @@ failure.
 
 1. **Hours.** An hour is compacted once it is `-grace` (15m) past its end. Its
    neighbouring hours are read too, so copies that straddle the boundary are
-   merged, but only messages first received in the hour are kept.
-2. **Days.** Once a day is over and all its hours are done, the hourly files are
-   rolled up into `day.parquet` and deleted.
+   merged, but only messages first received in the hour are kept. It is
+   written as one file per region (the topic's IATA-style code), and a
+   `date=…/HH.done` marker records that the hour is finished.
+2. **Days.** Once a day is over and all its hours are done, each region's
+   hourly files are rolled up into its `day.parquet` and deleted, and
+   `date=…/day.done` replaces the hour markers.
 3. **Raw retention.** Raw days older than `-raw-retention` (14d) are deleted,
    but only once their day is rolled up.
+
+```
+v1/messages/date=2026-11-30/region=BUF/day.parquet
+v1/messages/date=2026-11-30/region=YYZ/day.parquet
+v1/messages/date=2026-11-30/day.done
+v1/messages/date=2026-12-01/region=BUF/14.parquet
+v1/messages/date=2026-12-01/14.done
+```
+
+One file per region lets the web page fetch only the regions it shows; most
+of the traffic on a large broker is from regions a given mesh doesn't care
+about.
 
 ### Deduplication
 
@@ -93,14 +108,17 @@ paths, since their `raw` bytes differ.
 | `payload`, `payload_b64` | the original message, verbatim |
 | `date` | Hive partition, when read with `hive_partitioning = true` |
 
-Files are sorted by `kind`, `origin_id`, `received_at`.
+Files are sorted by `kind`, `origin_id`, `received_at`. `region` is both
+in the files and in their path.
 
 ### Backfills
 
-`day.parquet` is never added to, so an hour can't be counted twice. To redo a
-day, delete its `day.parquet` (and any hourly files) and run
-`compact -now <a time after that day>` while the raw segments are still kept.
-Changing the deduplication rules works the same way.
+The markers, not the Parquet files, say what is done, so a day is never added
+to and an hour can't be counted twice. To redo a day, delete its `date=…`
+directory and run `compact` while the raw segments are still kept; to redo
+everything, delete `messages/`. Changing the deduplication rules or the file
+layout works the same way. Files from an older layout (`date=…/day.parquet`
+with no `region=` directory) are ignored and can be deleted.
 
 ## `serve`
 
@@ -141,6 +159,10 @@ description: the Western New York area   # "observers in …" in /llms.txt
 timeZone: America/New_York
 regionTimeZones:
   YYZ: America/Toronto
+
+# Regions the dashboard and channels pages show until a viewer picks their
+# own (default: all). Query and DuckDB always see every region.
+defaultRegions: [BUF, ROC, SYR]
 
 # Names for the channels view. Public is built in. A hashtag channel derives
 # its key from its name; any other channel needs its key (16 or 32 bytes, hex).

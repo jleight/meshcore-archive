@@ -1,6 +1,6 @@
 // Query: a SQL box over the views, with examples and CSV download.
 
-import { $, fmt, query, splitSQL } from "./db.js";
+import { $, fmt, queryAll, splitSQL } from "./db.js";
 
 const EXAMPLES = [
   ["Busiest hours", `SELECT date_trunc('hour', received_at) AS hour, count(*) AS receptions
@@ -62,7 +62,7 @@ async function runQuery() {
   try {
     const statements = splitSQL(sql);
     let table;
-    for (const s of statements) table = await query(s);
+    for (const s of statements) table = await queryAll(s);
     const fields = table.schema.fields;
     lastRows = { fields, rows: table.toArray().map((r) => r.toJSON()) };
     renderTable(lastRows);
