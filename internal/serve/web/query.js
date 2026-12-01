@@ -1,6 +1,6 @@
 // Query: a SQL box over the views, with examples and CSV download.
 
-import { $, fmt, queryAll, splitSQL } from "./db.js";
+import { $, fmt, queryAll, runsOnServer, splitSQL } from "./db.js";
 
 const EXAMPLES = [
   ["Busiest hours", `SELECT date_trunc('hour', received_at) AS hour, count(*) AS receptions
@@ -49,7 +49,88 @@ export function init() {
   });
 }
 
-export function show() {}
+export function show() {
+  $("qwhere").textContent = runsOnServer()
+    ? "Queries run on the server, over the archive's views"
+    : "DuckDB runs in your browser over the archive's Parquet files";
+  if (!schemaLoaded) loadSchema();
+}
+
+// --- Schema panel -----------------------------------------------------------
+
+// The views worth reaching for first; any others follow alphabetically.
+const VIEW_ORDER = ["packets", "packet_summary", "nodes", "observers", "status", "channels", "messages"];
+let schemaLoaded = false;
+
+async function loadSchema() {
+  schemaLoaded = true;
+  const el = $("schema");
+  try {
+    const table = await queryAll(`
+      SELECT table_name, column_name, data_type
+      FROM information_schema.columns
+      WHERE table_schema = 'main'
+      ORDER BY table_name, ordinal_position`);
+    const views = new Map();
+    for (const r of table.toArray().map((r) => r.toJSON())) {
+      if (!views.has(r.table_name)) views.set(r.table_name, []);
+      views.get(r.table_name).push(r);
+    }
+    const rank = (name) => (VIEW_ORDER.includes(name) ? VIEW_ORDER.indexOf(name) : VIEW_ORDER.length);
+    const names = [...views.keys()].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
+    el.replaceChildren(...names.map((name) => viewNode(name, views.get(name))));
+  } catch (err) {
+    schemaLoaded = false; // try again next visit
+    const p = document.createElement("p");
+    p.className = "note error";
+    p.textContent = `Couldn't load the schema: ${err.message}`;
+    el.replaceChildren(p);
+  }
+}
+
+function viewNode(name, columns) {
+  const details = document.createElement("details");
+  details.open = name === "packets";
+  const summary = document.createElement("summary");
+  const count = document.createElement("span");
+  count.className = "type";
+  count.textContent = `${columns.length} columns`;
+  summary.append(nameButton(name), count);
+  const ul = document.createElement("ul");
+  for (const c of columns) {
+    const li = document.createElement("li");
+    const type = document.createElement("span");
+    type.className = "type";
+    type.textContent = c.data_type;
+    type.title = c.data_type;
+    li.append(nameButton(c.column_name), type);
+    ul.append(li);
+  }
+  details.append(summary, ul);
+  return details;
+}
+
+function nameButton(name) {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "name";
+  b.textContent = name;
+  b.title = `Insert ${name}`;
+  b.addEventListener("click", (e) => {
+    e.preventDefault(); // inside a summary, don't also open or close it
+    insertAtCursor(/^[a-z_][a-z0-9_]*$/.test(name) ? name : `"${name.replaceAll('"', '""')}"`);
+  });
+  return b;
+}
+
+function insertAtCursor(text) {
+  const area = $("sql");
+  const { selectionStart: start, selectionEnd: end, value } = area;
+  // Keep words apart: add a space if the text would run into the one before.
+  const pad = start > 0 && /[\w"]/.test(value[start - 1]) ? " " : "";
+  area.setRangeText(pad + text, start, end, "end");
+  area.focus();
+}
 
 async function runQuery() {
   const sql = $("sql").value.trim();

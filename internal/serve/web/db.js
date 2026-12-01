@@ -177,6 +177,11 @@ export async function rows(sql) {
   return (await query(sql)).toArray().map((r) => r.toJSON());
 }
 
+// Whether queries run on the server (Quack) rather than in the browser.
+export function runsOnServer() {
+  return quack !== null;
+}
+
 // Runs one statement over every region.
 export async function queryAll(sql) {
   await ready;

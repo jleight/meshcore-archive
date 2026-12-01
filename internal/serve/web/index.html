@@ -136,13 +136,22 @@
 
     <section class="card" data-page="query" hidden>
       <h2>Query</h2>
-      <p class="note">DuckDB runs in your browser over the archive's Parquet files. Views: <code>packets</code>, <code>packet_summary</code>, <code>nodes</code>, <code>observers</code>, <code>status</code>, <code>channels</code>, <code>messages</code>. Filter on <code>date</code> to read fewer files.</p>
-      <div class="examples" id="examples"></div>
-      <textarea id="sql" spellcheck="false" aria-label="SQL query"></textarea>
-      <div class="actions">
-        <button type="button" id="run" class="primary">Run <kbd>⌘↵</kbd></button>
-        <button type="button" id="csv" disabled>Download CSV</button>
-        <span class="status" id="qstatus" role="status"></span>
+      <p class="note"><span id="qwhere">DuckDB queries the archive's views</span>, over every region. Filter on <code>date</code> to read fewer files. <code>SHOW TABLES</code> and <code>DESCRIBE packets</code> work too.</p>
+      <div class="query-layout">
+        <div class="query-editor">
+          <div class="examples" id="examples"></div>
+          <textarea id="sql" spellcheck="false" aria-label="SQL query"></textarea>
+          <div class="actions">
+            <button type="button" id="run" class="primary">Run <kbd>⌘↵</kbd></button>
+            <button type="button" id="csv" disabled>Download CSV</button>
+            <span class="status" id="qstatus" role="status"></span>
+          </div>
+        </div>
+        <aside class="schema" aria-label="Schema">
+          <h3>Views</h3>
+          <p class="note">Click a name to insert it.</p>
+          <div id="schema"><p class="note">Loading…</p></div>
+        </aside>
       </div>
       <div class="result" id="result"></div>
     </section>
