@@ -37,6 +37,12 @@ type Archive struct {
 	// means all of them. The Query page and DuckDB always see every region.
 	DefaultRegions []string `yaml:"defaultRegions"`
 
+	// RegionNames names regions in the web page's region picker. Regions are
+	// usually airport codes, which are named from OurAirports; this adds
+	// names for other codes (e.g. test) or replaces an airport's city with a
+	// better-known one (e.g. YKF: Kitchener-Waterloo).
+	RegionNames map[string]string `yaml:"regionNames"`
+
 	// Channels to name in the channels view. Public is always included.
 	Channels []Channel `yaml:"channels"`
 

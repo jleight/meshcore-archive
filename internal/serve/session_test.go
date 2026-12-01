@@ -154,6 +154,8 @@ func TestManifestRegions(t *testing.T) {
 		"messages/date=2026-11-30/region=BUF/day.parquet",
 		"messages/date=2026-11-30/region=YYZ/day.parquet",
 		"messages/date=2026-12-01/region=BUF/14.parquet",
+		"messages/date=2026-12-01/region=test/14.parquet",
+		"messages/date=2026-12-01/region=QQQ/14.parquet",
 		"messages/date=2026-11-30/day.done",                     // marker: not data
 		"messages/date=2026-11-29/day.parquet",                  // old layout: ignored
 		"messages/date=2026-12-01/.15.tmp/region=BUF/x.parquet", // being written
@@ -167,7 +169,8 @@ func TestManifestRegions(t *testing.T) {
 		}
 	}
 	h, err := Handler(Options{Dir: dir, PublicURL: base, Users: map[string]string{"u": "p"},
-		Archive: &config.Archive{TimeZone: "UTC", DefaultRegions: []string{"BUF"}}})
+		Archive: &config.Archive{TimeZone: "UTC", DefaultRegions: []string{"BUF"},
+			RegionNames: map[string]string{"YYZ": "Toronto (Pearson)", "test": "Test network"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -186,11 +189,28 @@ func TestManifestRegions(t *testing.T) {
 		"2026-11-30 BUF messages/date=2026-11-30/region=BUF/day.parquet",
 		"2026-11-30 YYZ messages/date=2026-11-30/region=YYZ/day.parquet",
 		"2026-12-01 BUF messages/date=2026-12-01/region=BUF/14.parquet",
+		"2026-12-01 QQQ messages/date=2026-12-01/region=QQQ/14.parquet",
+		"2026-12-01 test messages/date=2026-12-01/region=test/14.parquet",
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Errorf("files:\n%s", strings.Join(got, "\n"))
 	}
 	if len(m.DefaultRegions) != 1 || m.DefaultRegions[0] != "BUF" {
 		t.Errorf("defaultRegions: %v", m.DefaultRegions)
+	}
+
+	// Airports are named from OurAirports, the configuration adds or
+	// overrides names, and an unknown code has none.
+	if p := m.Regions["BUF"]; p.City != "Buffalo" || p.Subdivision != "New York" || p.CountryCode != "US" {
+		t.Errorf("BUF: %+v", p)
+	}
+	if p := m.Regions["YYZ"]; p.City != "Toronto (Pearson)" || p.Airport != "Toronto Pearson International Airport" {
+		t.Errorf("YYZ: %+v", p)
+	}
+	if p := m.Regions["test"]; p.City != "Test network" {
+		t.Errorf("test: %+v", p)
+	}
+	if p, ok := m.Regions["QQQ"]; ok {
+		t.Errorf("QQQ: want no name, got %+v", p)
 	}
 }

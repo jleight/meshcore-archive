@@ -211,6 +211,12 @@ export function allRegions() {
   return [...bytes].sort((a, b) => b[1] - a[1]).map(([name, size]) => ({ name, bytes: size }));
 }
 
+// What a region code stands for, if the server knows: { city, airport,
+// subdivision, country, countryCode }.
+export function regionPlace(code) {
+  return manifest?.regions?.[code];
+}
+
 // The server's default regions that have data, or every region if none do.
 export function defaultRegions() {
   const have = new Set(allRegions().map((r) => r.name));

@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/jleight/meshcore-archive/internal/config"
+	"github.com/jleight/meshcore-archive/internal/iata"
 	archivesql "github.com/jleight/meshcore-archive/sql"
 )
 
@@ -133,7 +134,9 @@ type manifest struct {
 	// DefaultRegions are the regions the dashboard shows until a viewer
 	// picks their own. Empty means all of them.
 	DefaultRegions []string `json:"defaultRegions"`
-	Files          []file   `json:"files"`
+	// Regions names the regions with data, where a name is known.
+	Regions map[string]iata.Place `json:"regions"`
+	Files   []file                `json:"files"`
 }
 
 // files lists the finished Parquet files, day rollups and the current day's
@@ -182,12 +185,31 @@ func (s *server) manifest(w http.ResponseWriter, r *http.Request) {
 	if defaults == nil {
 		defaults = []string{}
 	}
-	b, err := json.MarshalIndent(manifest{Schema: "v1", DefaultRegions: defaults, Files: files}, "", "  ")
+	b, err := json.MarshalIndent(manifest{Schema: "v1", DefaultRegions: defaults, Regions: s.regionNames(files), Files: files}, "", "  ")
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 	serveText(w, r, "application/json", newest, append(b, '\n'))
+}
+
+// regionNames names each region with files: from the configuration if it
+// names it, otherwise as the airport whose IATA code it is.
+func (s *server) regionNames(files []file) map[string]iata.Place {
+	names := map[string]iata.Place{}
+	for _, f := range files {
+		if _, done := names[f.Region]; done {
+			continue
+		}
+		p, ok := iata.Lookup(f.Region)
+		if name := s.o.Archive.RegionNames[f.Region]; name != "" {
+			p.City, ok = name, true
+		}
+		if ok {
+			names[f.Region] = p
+		}
+	}
+	return names
 }
 
 // serveText serves generated content through http.ServeContent, so HEAD,

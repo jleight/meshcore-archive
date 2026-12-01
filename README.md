@@ -164,6 +164,13 @@ regionTimeZones:
 # own (default: all). Query and DuckDB always see every region.
 defaultRegions: [BUF, ROC, SYR]
 
+# Names in the region picker. Regions are usually airport codes, named from
+# OurAirports (internal/iata, refreshed with `go generate ./internal/iata`);
+# this names other codes or replaces an airport's city with a better-known one.
+regionNames:
+  test: Test network
+  YKF: Kitchener-Waterloo
+
 # Names for the channels view. Public is built in. A hashtag channel derives
 # its key from its name; any other channel needs its key (16 or 32 bytes, hex).
 channels:

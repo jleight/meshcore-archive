@@ -2,7 +2,7 @@
 // router (#/dashboard, #/channels/<name>, #/query, #/duckdb) that shows one
 // page at a time, so switching pages never reloads the archive.
 
-import { $, allRegions, defaultRegions, range, ready, runsOnServer, setRegions } from "./db.js";
+import { $, allRegions, defaultRegions, range, ready, regionPlace, runsOnServer, setRegions } from "./db.js";
 import * as dashboard from "./dashboard.js";
 import * as channels from "./channels.js";
 import * as query from "./query.js";
@@ -127,11 +127,18 @@ function renderRegions() {
       regionTimer = setTimeout(() => applyRegions([...list.querySelectorAll("input:checked")].map((b) => b.value)), 350);
     });
     const name = document.createElement("span");
+    name.className = "code";
     name.textContent = r.name;
+    const place = regionPlace(r.name);
+    const where = document.createElement("span");
+    where.className = "place";
+    where.textContent = place ? [place.city, place.subdivision || place.country].filter(Boolean).join(", ") : "";
     const size = document.createElement("span");
     size.className = "size";
     size.textContent = mb(r.bytes);
-    label.append(box, name, size);
+    label.append(box, name, where, size);
+    if (place) label.title = [place.airport, place.subdivision, place.country].filter(Boolean).join(", ");
+    li.dataset.search = searchable([r.name, place?.city, place?.airport, place?.subdivision, place?.country, place?.countryCode]);
     li.append(label);
     list.append(li);
   }
@@ -149,6 +156,7 @@ function syncRegions() {
   // The size is what the browser downloads; with queries on the server it
   // downloads none of it.
   const size = runsOnServer() ? "" : ` · ${mb(bytes)}`;
+  $("regions-label").title = names.map((n) => [n, regionPlace(n)?.city].filter(Boolean).join(" ")).join(", ");
   $("regions-label").textContent =
     (names.length === regions.length ? "All regions"
     : names.length <= 3 ? names.join(", ")
@@ -167,10 +175,14 @@ async function applyRegions(regions) {
 }
 
 $("regions-defaults").addEventListener("click", () => applyRegions(defaultRegions()));
+// Lowercase without accents, so "montreal" finds Montréal.
+const searchable = (parts) =>
+  parts.filter(Boolean).join(" ").normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
+
 $("regions-filter").addEventListener("input", (e) => {
-  const want = e.target.value.trim().toUpperCase();
+  const words = searchable([e.target.value]).split(/\s+/).filter(Boolean);
   $("regions-list").querySelectorAll("li").forEach((li) => {
-    li.hidden = want !== "" && !li.querySelector("input").value.toUpperCase().includes(want);
+    li.hidden = !words.every((w) => li.dataset.search.includes(w));
   });
 });
 $("regions-all").addEventListener("click", () => applyRegions(allRegions().map((r) => r.name)));
