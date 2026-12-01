@@ -11,7 +11,10 @@
 // each), so the every-region views are only defined the first time the Query
 // page needs them: the dashboard never waits on files it won't read.
 
-import * as duckdb from "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.32.0/+esm";
+// A development build of duckdb-wasm's main branch, which embeds DuckDB 2.0.1:
+// the last stable release, 1.32.0, embeds 1.4.3, and 1.33.0 was tagged but
+// never published. Pinned exactly; move to a stable release once one ships.
+import * as duckdb from "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.33.1-dev127.0/+esm";
 
 export const $ = (id) => document.getElementById(id);
 export const fmt = new Intl.NumberFormat();
