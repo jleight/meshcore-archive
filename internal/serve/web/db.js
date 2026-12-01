@@ -1,6 +1,15 @@
 // DuckDB-Wasm over the archive, shared by every page, plus small helpers.
 //
-// The views are defined twice. In the main schema they read every file, for
+// Queries run in one of two places:
+//
+//   * On the server, over Quack, when it offers it (/quack.json): DuckDB-Wasm
+//     sends each query to the server's DuckDB with quack_query() and gets back
+//     only the results. The dashboard and channels pages scope `packets` to
+//     the selected regions with a CTE, and the server reads only those
+//     regions' files.
+//   * Otherwise in the browser, reading the Parquet over HTTP, as below.
+//
+// In the browser, the views are defined twice. In the main schema they read every file, for
 // the Query page. In the dash schema they read only the selected regions'
 // files, for the dashboard and channels pages, so those fetch nothing from
 // regions nobody is looking at. Each set has its own connection. A view reads
@@ -39,6 +48,7 @@ let dashConn; // dash schema: the selected regions
 let manifest;
 let viewsSQL;
 let allReady = null; // defines the every-region views, once
+let quack = null; // { uri, disableSSL } when queries run on the server
 
 // Resolves to the manifest once the views are defined. With no files yet,
 // there are no views either, and manifest.files is empty.
@@ -67,6 +77,11 @@ async function connect() {
   ]);
   if (!manifest.files.length) return manifest;
 
+  if (await connectQuack()) {
+    range.regions = initialRegions();
+    return manifest;
+  }
+
   viewsSQL = views;
 
   // Register every file by its path in the archive. DuckDB-Wasm then knows
@@ -88,6 +103,63 @@ async function connect() {
   return manifest;
 }
 
+// Switches to running queries on the server, if it offers Quack and the
+// extension loads. Returns false to fall back to reading Parquet here.
+async function connectQuack() {
+  let config;
+  try {
+    const res = await fetch(url("quack.json"), { cache: "no-store" });
+    if (!res.ok) return false;
+    config = await res.json();
+  } catch {
+    return false;
+  }
+  try {
+    await conn.query("INSTALL quack");
+    await conn.query("LOAD quack");
+    // Quack addresses are host:port only; clients POST to /quack there, which
+    // this server proxies. It picks plain HTTP for localhost by itself.
+    const port = location.port || (location.protocol === "https:" ? "443" : "80");
+    const uri = `quack:${location.hostname}:${port}`;
+    await conn.query(`CREATE SECRET meshcore_quack (TYPE quack, TOKEN ${sqlString(config.token)}, SCOPE ${sqlString(uri)})`);
+    quack = { uri, disableSSL: location.protocol === "http:" };
+    await remote("SELECT 1"); // fail now, not on the first chart
+    return true;
+  } catch (err) {
+    console.warn("Quack unavailable, reading Parquet in the browser instead:", err);
+    quack = null;
+    return false;
+  }
+}
+
+// Runs sql on the server and returns the Arrow table.
+function remote(sql) {
+  // Dollar quoting passes the query through untouched, unless it contains
+  // the tag itself.
+  const tag = "$meshcore$";
+  const quoted = sql.includes(tag) ? sqlString(sql) : tag + sql + tag;
+  const ssl = quack.disableSSL ? ", disable_ssl = true" : "";
+  return conn.query(`SELECT * FROM quack_query(${sqlString(quack.uri)}, ${quoted}${ssl})`).catch((err) => {
+    // The error quotes the wrapper query, not the viewer's; say what happened.
+    if (/Authorization failed/.test(err.message)) {
+      throw new Error(
+        "The server only runs read-only queries: SELECT, FROM, WITH, DESCRIBE and the like, " +
+          "without words such as CREATE, COPY or SET anywhere in them (even inside a string).",
+      );
+    }
+    throw new Error(err.message.replace(/\n+LINE 1: SELECT \* FROM quack_query[\s\S]*$/, ""));
+  });
+}
+
+// Narrows `packets` to the selected regions for one query, by putting a CTE of
+// the same name in front of it. The region filter is on the region= path, so
+// the server skips the other regions' files.
+function scoped(sql) {
+  const regions = range.regions.map(sqlString).join(", ");
+  const cte = `packets AS (SELECT * FROM memory.main.packets WHERE region IN (${regions}))`;
+  return /^\s*with\b/i.test(sql) ? sql.replace(/^\s*with\b/i, `WITH ${cte},`) : `WITH ${cte}\n${sql}`;
+}
+
 function ok(r) {
   if (!r.ok) throw new Error(`${r.url}: ${r.status} ${r.statusText}`);
   return r;
@@ -96,7 +168,7 @@ function ok(r) {
 // Runs one statement over the selected regions and returns the Arrow table.
 export async function query(sql) {
   await ready;
-  return dashConn.query(sql);
+  return quack ? remote(scoped(sql)) : dashConn.query(sql);
 }
 
 // Runs one statement over the selected regions and returns its rows as plain
@@ -108,6 +180,7 @@ export async function rows(sql) {
 // Runs one statement over every region.
 export async function queryAll(sql) {
   await ready;
+  if (quack) return remote(sql);
   allReady ??= defineAllViews().catch((err) => {
     allReady = null; // try again next time
     throw err;
@@ -158,7 +231,7 @@ export async function setRegions(regions) {
   const keep = new Set(regions);
   const paths = manifest.files.filter((f) => keep.has(f.region)).map((f) => f.path);
   if (!paths.length) throw new Error("Pick at least one region.");
-  await dashConn.query(`SET VARIABLE meshcore_dash_files = [${paths.map(sqlString).join(", ")}]`);
+  if (!quack) await dashConn.query(`SET VARIABLE meshcore_dash_files = [${paths.map(sqlString).join(", ")}]`);
   range.regions = [...keep].sort();
   try {
     localStorage.setItem(REGION_STORE, JSON.stringify(range.regions));

@@ -27,6 +27,13 @@ COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certifica
 COPY --from=duckdb /usr/local/bin/duckdb /usr/local/bin/duckdb
 COPY --from=build /out/meshcore-archive /usr/local/bin/meshcore-archive
 
+# Extensions for `serve -quack`, installed at build time so the pod never
+# downloads code at runtime. The Quack server can't load anything once it is
+# locked down.
+ENV MESHCORE_DUCKDB_EXTENSIONS=/usr/local/lib/duckdb/extensions
+RUN duckdb -c "SET extension_directories = ['${MESHCORE_DUCKDB_EXTENSIONS}']; INSTALL quack; INSTALL httpfs;" \
+ && chmod -R a+rX /usr/local/lib/duckdb
+
 # DuckDB keeps its extension cache and history under $HOME; point it at the
 # writable /tmp so the root filesystem can stay read-only.
 ENV HOME=/tmp

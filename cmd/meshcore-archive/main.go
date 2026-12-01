@@ -104,6 +104,14 @@ func runServe(ctx context.Context, args []string) error {
 	addr := fs.String("addr", ":8080", "listen address")
 	cfg := fs.String("config", "", "archive configuration file (time zones, channels); optional")
 	fs.DurationVar(&o.SessionTTL, "session-ttl", 30*24*time.Hour, "how long a browser stays logged in")
+	quack := fs.Bool("quack", false, "run the web page's queries on the server over Quack (beta; needs DuckDB 2.0 with the quack and httpfs extensions)")
+	qo := serve.QuackOptions{}
+	fs.StringVar(&qo.DuckDB, "duckdb", "duckdb", "DuckDB CLI, for -quack")
+	fs.IntVar(&qo.Port, "quack-port", 9494, "localhost port for the Quack server, for -quack")
+	fs.StringVar(&qo.ExtensionDir, "duckdb-extensions", os.Getenv("MESHCORE_DUCKDB_EXTENSIONS"), "DuckDB extension directory, for -quack (default: $MESHCORE_DUCKDB_EXTENSIONS, else DuckDB's own)")
+	fs.StringVar(&qo.MemoryLimit, "quack-memory-limit", "1GB", "DuckDB memory_limit for -quack")
+	fs.IntVar(&qo.Threads, "quack-threads", 2, "DuckDB threads for -quack")
+	fs.IntVar(&qo.MaxConnections, "quack-max-connections", 64, "concurrent Quack connections for -quack")
 	_ = fs.Parse(args)
 
 	if o.PublicURL == "" {
@@ -115,6 +123,13 @@ func runServe(ctx context.Context, args []string) error {
 	}
 	if o.Archive, err = loadArchive(*cfg); err != nil {
 		return err
+	}
+	if *quack {
+		qo.Dir, qo.Archive = o.Dir, o.Archive
+		if o.Quack, err = serve.NewQuack(qo); err != nil {
+			return err
+		}
+		go o.Quack.Run(ctx)
 	}
 	h, err := serve.Handler(o)
 	if err != nil {

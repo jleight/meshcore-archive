@@ -47,6 +47,8 @@ type Options struct {
 	Archive *config.Archive
 	// SessionTTL is how long a browser stays logged in. Defaults to 30 days.
 	SessionTTL time.Duration
+	// Quack, if set, runs the page's queries on the server (see quack.go).
+	Quack *Quack
 }
 
 // LoadUsers reads a JSON object of username to password.
@@ -95,6 +97,11 @@ func Handler(o Options) (http.Handler, error) {
 	mux.HandleFunc("GET /llms.txt", s.llms)
 	mux.Handle("GET /v1/", http.StripPrefix("/v1/", parquetOnly(http.FileServer(http.Dir(o.Dir)))))
 	mux.Handle("GET /", noCache(http.FileServerFS(web)))
+	if o.Quack != nil {
+		// Quack clients always POST to /quack at the root of the host.
+		mux.Handle("POST /quack", o.Quack)
+		mux.HandleFunc("GET /quack.json", o.Quack.config)
+	}
 
 	root := http.NewServeMux()
 	root.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })

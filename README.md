@@ -192,6 +192,53 @@ DuckDB binds a view's files when the view is created, so a prebuilt catalog
 would have to be written by something that can fetch the public URLs. Instead,
 clients run `setup.sql`, which lists the files from the manifest at that moment.
 
+### Server-side queries (`-quack`, beta)
+
+With `-quack`, the web page's queries run on the server instead of in the
+browser. `serve` starts a DuckDB process that serves the archive's views over
+[Quack](https://duckdb.org/docs/2.0/quack/overview), DuckDB's client-server
+protocol, on a localhost port, and proxies `POST /quack` to it behind the same
+login as everything else. The page, still running DuckDB-Wasm, sends SQL and
+gets back only results: a dashboard load is about 20 small requests instead of
+megabytes of Parquet, and queries over every region read from local disk.
+
+```sh
+meshcore-archive serve -dir /data/v1 -users users.json -public-url https://archive.example.com -quack
+```
+
+It needs DuckDB 2.0 or later with the `quack` and `httpfs` extensions; the
+image installs them at build time (`$MESHCORE_DUCKDB_EXTENSIONS`). Without
+`-quack`, or if the Quack server is down, the page reads Parquet in the
+browser as before. `setup.sql`, `/llms.txt` and DuckDB CLI connections always
+read Parquet over HTTP.
+
+Viewers can run any SQL the page lets them type, so the DuckDB process is
+locked down before it starts serving:
+
+- It can read the archive directory and nothing else: no other files, no
+  network, no extensions beyond those loaded at startup, no settings changes.
+- Quack's authorization hook only accepts queries that start like a read
+  (`SELECT`, `FROM`, `WITH`, `DESCRIBE`, ...) and don't contain a word that
+  writes or changes state (`CREATE`, `COPY`, `INSERT`, `SET`, `ATTACH`, ...),
+  `quack_` functions, or `getenv`, anywhere, even in a string literal.
+- `-quack-memory-limit` (1GB), `-quack-threads` (2) and
+  `-quack-max-connections` (64) bound what queries can use. There is no
+  per-query timeout.
+
+Mount the archive read-only in the `serve` pod too. Quack streams results, so
+a proxy in front of the pod must not buffer `/quack` and should allow long
+reads; with ingress-nginx:
+
+```yaml
+nginx.ingress.kubernetes.io/proxy-buffering: "off"
+nginx.ingress.kubernetes.io/proxy-read-timeout: "600"
+nginx.ingress.kubernetes.io/proxy-send-timeout: "600"
+```
+
+Quack is beta in DuckDB 2.0, and its protocol may change between releases.
+The browser's DuckDB-Wasm and the server's DuckDB must both speak the same
+version of it.
+
 ## Querying
 
 Over HTTPS, see `/llms.txt` on the server. On a local copy or mount:
